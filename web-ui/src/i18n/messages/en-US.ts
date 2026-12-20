@@ -182,8 +182,6 @@ const enUS = {
     grid: {
       loading: 'Loading results...',
       empty: 'No items matched the current filters.',
-      filteredOutHint: 'Active filter: {filters} — all results were filtered out (data still exists).',
-      clearFilters: 'Clear filters',
     },
     insights: {
       defaultTitle: 'Price Trend Insight',
