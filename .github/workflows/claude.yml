@@ -1,3 +1,4 @@
+# re-register workflow: touch after repo fork
 name: Claude Code
 
 on:
