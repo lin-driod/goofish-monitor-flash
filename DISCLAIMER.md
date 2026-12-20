@@ -12,7 +12,7 @@
 4. 如果您的使用行为违反了所在司法管辖区的法律，请立即停止使用并删除本软件。
 5. 本项目按"现状"提供，不提供任何形式的担保，包括但不限于适销性、特定用途适用性和非侵权性担保。
 
-本项目采用 MIT 许可证发布。根据该许可证，您可以自由使用、复制、修改、分发本软件，但必须保留原始版权声明和本免责声明。
+本项目的修改与新增部分采用 Apache License 2.0 发布；上游 ai-goofish-monitor 部分保留 MIT 许可证（Copyright (c) 2025 dingyufei615，原文见 LICENSE-MIT）。详见 LICENSE 与 NOTICE，使用时请保留原始版权声明和本免责声明。
 
 项目作者保留随时更改本免责声明的权利，恕不另行通知。使用本软件即表示您同意受本免责声明条款的约束。
 
@@ -28,6 +28,6 @@ The project owner and contributors explicitly state:
 4. If your use violates the laws of your jurisdiction, please stop using and delete this software immediately.
 5. This project is provided "as is" without warranty of any kind, either express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, or non-infringement.
 
-This project is released under the MIT License. Under this license, you are free to use, copy, modify, and distribute this software, but you must retain the original copyright notice and this disclaimer.
+Modifications and additions in this fork are released under the Apache License 2.0; the upstream ai-goofish-monitor portion remains under the MIT License (Copyright (c) 2025 dingyufei615, see LICENSE-MIT). See LICENSE and NOTICE. Please retain the original copyright notice and this disclaimer.
 
 The project owner reserves the right to change this disclaimer at any time without notice. Your use of the software indicates your acceptance of the terms of this disclaimer.
