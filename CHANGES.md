@@ -194,6 +194,17 @@
 **频率选择理由**：任务约 20 分钟一轮，巡检 60 分钟一次（≈每 3 轮一次），足够发现失效又不频繁打接口。
 `_m_h5_tk` 6-9 小时寿命 → 每轮任务回写一次就足够维持滚动续期。
 
+### 10.1 后续修复（commit `acf1568`）
+**问题**：登录检测走 requests.Session，只能拿到 name/value/domain/path，
+`httpOnly` / `sameSite` / `expires` 会丢；原实现还把 `httpOnly` 强制写成 False。
+多次巡检写回后会把 state 文件的 cookie 属性逐步抹掉。
+
+**修复**：`merge_cookies_into_state` 现在会按 cookie 名从旧 state 继承缺失的属性；
+`_persist_session_cookies` 不再伪造 `httpOnly`。
+实测：模拟登录检测写回后，5 个 httpOnly=True 的 cookie 与 17 个 sameSite 字段全部保留；
+再次写回无变化时不落盘，mtime 不动。
+
+
 ## 与上游同步
 
 
