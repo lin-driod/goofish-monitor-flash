@@ -162,12 +162,44 @@
 
 ## 与上游同步
 
+
+> **不要**把上游文件直接拷过来覆盖——那会把我们 13 个 commit 的改动全部抹掉。
+> 正确做法是 git 三方合并（`git merge upstream/master`）：以分叉基点 `e38aacf` 为基准，
+> 上游改的采纳、我们改的保留；只有「同一文件同一行两边都改」才冲突，逐处解即可。
+
 ```bash
 cd /root/web/ai-goofish
+
+# 1) 拉上游、看差异
 git fetch upstream
-git log --oneline HEAD..upstream/master   # 看上游有没有新提交
-# 需要的话：git rebase upstream/master（或 git merge upstream/master）
+git log --oneline HEAD..upstream/master      # 上游新增了哪些 commit
+git rev-list --count HEAD..upstream/master   # 落后几条
+git diff --name-only HEAD upstream/master    # 上游动了哪些文件（和我们 34 个改动文件交叉看冲突风险）
+
+# 2) 先备份（不可省）：tar 打包 + 给当前 HEAD 打 tag
+tar czf /root/ai-goofish_backup_preSyncUpstream_<ts>.tar.gz \
+  --exclude=ai-goofish/.venv --exclude=ai-goofish/web-ui/node_modules \
+  --exclude=ai-goofish/.git --exclude=ai-goofish/logs --exclude=ai-goofish/state ai-goofish
+md5sum /root/ai-goofish_backup_preSyncUpstream_<ts>.tar.gz
+git tag pre-sync-upstream-<ts>
+
+# 3) 合并（推荐 merge，不用 rebase：我们改得散，rebase 会逐个 commit 撞冲突）
+git merge upstream/master          # 冲突就逐处解 -> git add -> git commit；可 git merge --abort 反悔
+# 若上游是大改（重写 UI / 改 DB schema / 改接口格式）：先停下评估，必要时只 cherry-pick 某些 commit
+
+# 4) 验证
+.venv/bin/python -m py_compile <改过的 py 文件>
+systemctl restart ai-goofish && systemctl is-active ai-goofish
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/   # 应 200
+# 上游若改了 requirements.txt：.venv/bin/pip install -r requirements.txt
+# 上游若改了 web-ui：cd web-ui && npm install && npm run build
+
+# 5) 推送
+git push origin master
 ```
+
+**合并后要回归验证的我们的功能**：价格刷新、结果页失效扫描、登录状态检测、账号轮换规则、
+推送超链接+推荐指数、轮换开关修复、发布时长过滤、图片压缩、max_tokens 128K。
 
 ## 一些部署侧的设定（不在 git 内）
 
