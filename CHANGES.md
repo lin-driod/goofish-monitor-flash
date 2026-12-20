@@ -1,0 +1,156 @@
+# 改动说明（相对上游 ai-goofish-monitor）
+
+本仓库基于上游 [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor) 的 `e38aacf`（Remove cloud platform announcement from README）继续修改。
+
+上游更新可用 `git fetch upstream` 拉取（原 origin 已改名为 upstream）；本分支自有改动集中列在下面的 commit 中。
+
+---
+
+## 改动一览（按提交顺序）
+
+| # | Commit | 一句话 |
+|---|---|---|
+| 1 | `chore: 忽略本地临时备份文件（*.bak.*）` | `.gitignore` 增加 `*.bak.*` / `*.bak` 规则 |
+| 2 | `feat: 去重命中时同步刷新已存在商品价格（价格刷新 A 方案）` | 已存在商品价格变了会同步更新展示价 |
+| 3 | `feat: 结果页一键失效扫描（手动触发）` | 手动「扫描失效」按钮，失效商品变灰+印章+沉底 |
+| 4 | `feat: 账号管理页登录状态检测（红绿灯）` | 每个账号可点「检测登录」看绿/红灯 |
+| 5 | `feat: 账号轮换规则改造 + 修风控异常被吞的 bug` | 登录失效立即切号；风控/限流两次后再切号 |
+| 6 | `feat: 推送消息超链接化 + 标注推荐指数` | 推送里链接显示「点击跳转」，价格旁标推荐指数 |
+| 7 | `fix: 轮换设置面板的 Switch 绑定写错，保存后开关弹回` | 开关保存后不再弹回 |
+| 8 | `feat: 发布时长过滤 + 超时放宽 + 卡片链接/复制按钮等杂项打磨` | 时间窗过滤、超时放宽、移动端分享链接、复制按钮等 |
+
+---
+
+## 各功能详述
+
+### 1. 价格刷新 A 方案（commit `957f623`）
+
+**问题**：去重命中（商品已存在）时只 `continue` 跳过，列表页价格虽变了但卡片价不会更新。
+
+**做法**：
+- `src/services/result_storage_service.py` 新增 `refresh_result_item_price(keyword, link_unique_key, price_display)`
+  - 按 `link_unique_key` 找到已有记录；价格变化时更新 `price` / `price_display`
+  - 同步更新 `raw_json` 中 `商品信息.当前售价` 与 `price_insight.current_price`
+- `src/scraper.py` 去重分支调用它，`try/except` 包裹（刷新失败不影响主抓取流程）
+
+**优点**：卡片价始终跟列表页最新价一致，不容易误判「捡漏」。
+
+---
+
+### 2. 结果页一键失效扫描（commit `31286dc`）
+
+**需求**：手动触发一次扫描，把「卖掉了 / 下架」的商品标为失效——**变灰 + 贴「卖掉了」印章 + 自动沉底**。做成手动是用户特意要求的（每次任务都扫容易触发风控）。
+
+**后端**：
+- 新增 `src/services/item_status_scan_service.py`
+  - 逐个调用 `mtop.taobao.idle.pc.detail`，读 `itemDO.itemStatus`：
+    - `0` = 在线；`1` = 卖掉了；其他 = 失效
+  - 请求间隔约 1 秒（+0~0.4s 抖动）
+  - 遇到风控（`FAIL_SYS_USER_VALIDATE` / `RGV587_ERROR`）或登录失效 → **立刻中止本轮**，不做任何标记
+  - `FAIL_SYS_TOKEN_EXOIRED` → 刷新 token 后重试（最多 3 次）
+  - 用 `SCAN_STATE` 单例记录进度，供前端轮询
+- `src/api/routes/results.py` 新增：
+  - `POST /api/results/{filename}/check-status`（后台任务启动，`begin_scan` 防并发）
+  - `GET /api/results/{filename}/check-status`（读进度/结果）
+- `src/services/result_storage_service.py`：
+  - `_decorate_record_visibility`：`expired` 不再算 hidden（`hidden_reason=None`，新增 `_expired` 字段）
+  - `load_visible_result_item_ids` 排除 expired（不污染均价）
+
+**前端**：
+- `ResultsFilterBar.vue`：加「扫描失效」按钮（扫描中显示 `扫描中 3/17`）
+- `useResults.ts`：`startStatusScan` + 1 秒轮询；页面刷新后若扫描还在跑会恢复轮询
+- `ResultCard.vue`：
+  - `isExpired` 计算属性 → 卡片 `grayscale opacity-70`
+  - SVG 圆形印章（双圆环 + 上下弧形 SOLD OUT + 中间「卖掉了」-12° 倾斜）
+  - 眼睛按钮对 expired 也能点（可还原）
+  - 沉底：复用既有排序 `CASE WHEN status='active' THEN 0 ELSE 1 END`
+
+---
+
+### 3. 账号登录状态检测（commit `a550cfc`）
+
+**需求**：闲鱼登录态可能几小时就掉；账号管理页加按钮检测，有效亮绿灯、失效亮红灯。
+
+**后端**：
+- 新增 `src/services/account_login_check_service.py`
+  - 调 `mtop.taobao.idlemessage.pc.loginuser.get`
+  - `SUCCESS` + userId → `valid`；`FAIL_SYS_SESSION_EXPIRED` → `expired`；其他 → `unknown`
+- `src/api/routes/accounts.py` 新增 `POST /api/accounts/{name}/check-login`
+
+**前端**：
+- 账号卡片 / 表格每行加「检测登录」按钮
+- 状态圆点：⚪ 未测 / 🟢 valid / 🔴 expired / 🟡 unknown
+- 点一下显示「检测中…」，回来出结果 + toast
+
+---
+
+### 4. 账号轮换规则改造（commit `233b7fe`）
+
+**新规则（用户拍板）**：
+- **登录失效 → 立即切号**（同号不再重试）
+- **风控 / 限流 → 同一账号最多尝试 `account_retry_limit` 次（默认 2），两次都失败才切号**
+  - 两次尝试之间随机等 5~15 秒
+- 轮换预算 = 账号数 × 重试次数（2 个号 × 2 次 = 4 次尝试），用尽即停
+
+**同时修复了一个 bug**：`RiskControlError` 之前被内层 `except Exception` 吞掉（打日志「处理商品详情时发生未知错误」后继续），轮换循环根本看不到风控异常，导致同一个号连续撞 8 次风控。
+- 现在 `except (RiskControlError, LoginRequiredError): raise` 直接冒泡
+- 补齐错误码：`RGV587`、`FAIL_SYS_TRAFFIC_LIMIT`、`FAIL_SYS_FLOW_CONTROL`、`TOO_FREQUENT`、`FAIL_SYS_FREQUENT`
+- 登录失效类：`FAIL_SYS_SESSION_EXPIRED`、`FAIL_SYS_LOGIN`、`SESSION_EXPIRED`
+
+---
+
+### 5. 推送消息超链接化 + 推荐指数（commit `beda6ec`）
+
+**问题**：推送里「手机端链接」「电脑端链接」都是一长串明文 URL，且不能点击。
+
+**做法**：
+- `pushplus_client.py` 改用 **html 模板**（原来是 `txt`，txt 不能有超链接）：
+  - `<a href="...">点击跳转</a>`（手机端链接 = sharexy 可唤起闲鱼 App；电脑端 = goofish 网页）
+  - 原因文本里的 `\n` 转 `<br/>`
+- `base.py` 新增 `_shorten_goofish_link()`：把电脑端长链接（带 `referPageArgs` / `trackParamsJson` 等追踪参数）截成 `https://www.goofish.com/item?id=xxx`
+- `base.py` `NotificationMessage` 新增 `value_score` 字段
+- `item_analysis_dispatcher.py` 把 AI 的 `value_score` 注入通知数据（`推荐指数`），价格行显示 `价格: ¥500  推荐指数: 75%`
+
+**示例**（现在的推送）：
+```
+价格: ¥504  推荐指数: 75%
+原因: 有条件推荐，商品成色如新……
+手机端链接: 点击跳转
+电脑端链接: 点击跳转
+```
+
+---
+
+### 6. 轮换设置开关修复（commit `d25e6b3`）
+
+`RotationSettingsPanel.vue` 里两个 `<Switch>` 原来写成 `v-model:checked`，但项目的 Switch（reka-ui `SwitchRoot`）只认 `modelValue / update:modelValue` → 点击只动了动画、settings 字段没变，保存时提交的还是 `false`，页面一刷新开关就弹回。
+
+改为 `v-model` 后正常。
+
+---
+
+### 7. 杂项打磨（commit `bb54130`）
+
+- **新发布时长过滤** `publish_time_filter.py`：按「新发布」窗口过滤（「最新」= 12 小时，可配置）；过滤前的全量列表仍作为市场行情样本
+- **超时放宽**：Playwright 各类操作 20~60s 一律放宽到 200s（服务器低配 + 网络慢时容易超时）
+- **headless-shell 支持**：`BROWSER_CHANNEL=headless-shell` → 不指定 channel，用 Playwright 自带轻量 headless shell（低配机器启动快）
+- **卡片链接**：移动端用 sharexy 链接唤起闲鱼 App，电脑端保持原详情页；新增「复制链接」按钮；footer 加发布时间
+- **i18n** 中英文文案
+
+---
+
+## 与上游同步
+
+```bash
+cd /root/web/ai-goofish
+git fetch upstream
+git log --oneline HEAD..upstream/master   # 看上游有没有新提交
+# 需要的话：git rebase upstream/master（或 git merge upstream/master）
+```
+
+## 一些部署侧的设定（不在 git 内）
+
+- `.env`（已被 gitignore）：`PUSHPLUS_TOKEN`、`PUSHPLUS_TOPIC=yykkyytt`、`ACCOUNT_ROTATION_ENABLED=true`、`ACCOUNT_ROTATION_MODE=on_failure`、
+  `ACCOUNT_ROTATION_RETRY_LIMIT=2`、`ACCOUNT_BLACKLIST_TTL=300`、`ACCOUNT_STATE_DIR=state`、`BROWSER_CHANNEL=headless-shell`
+- `state/` 两个账号登录态文件（已被 gitignore）
+- 系统侧：systemd `ai-goofish.service` + drop-in 限流（CPUQuota=160% / MemoryMax=1280M / MemorySwapMax=0 / IO 限速）
