@@ -2,11 +2,20 @@
 通知客户端基类
 定义通知客户端的统一接口
 """
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Dict
 
 from src.utils import convert_goofish_link
+
+
+def _shorten_goofish_link(url: str) -> str:
+    """把带追踪参数的长链接截成 https://www.goofish.com/item?id=xxx 短链。"""
+    match = re.search(r"item\?id=(\d+)", url or "")
+    if match:
+        return f"https://www.goofish.com/item?id={match.group(1)}"
+    return url
 
 
 @dataclass(frozen=True)
@@ -19,6 +28,7 @@ class NotificationMessage:
     notification_title: str
     content: str
     image_url: str | None
+    value_score: str | None = None
 
 
 class NotificationClient(ABC):
@@ -54,13 +64,22 @@ class NotificationClient(ABC):
         title = product_data.get('商品标题', 'N/A')
         price = product_data.get('当前售价', 'N/A')
         desktop_link = product_data.get('商品链接', '#')
+        if desktop_link and desktop_link != "#":
+            desktop_link = _shorten_goofish_link(desktop_link)
         mobile_link = None
 
         if self._pcurl_to_mobile and desktop_link and desktop_link != "#":
             mobile_link = convert_goofish_link(desktop_link)
 
+        value_score = product_data.get('推荐指数')
+        value_score_text = (
+            str(value_score) if value_score is not None and str(value_score) != '' else None
+        )
+        price_line = f"价格: {price}"
+        if value_score_text is not None:
+            price_line += f"  推荐指数: {value_score_text}"
         content_lines = [
-            f"价格: {price}",
+            price_line,
             f"原因: {reason}",
         ]
         if mobile_link:
@@ -88,4 +107,5 @@ class NotificationClient(ABC):
             notification_title=notification_title,
             content="\n".join(content_lines),
             image_url=main_image,
+            value_score=value_score_text,
         )

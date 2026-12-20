@@ -3,9 +3,10 @@ PushPlus 通知客户端
 https://www.pushplus.plus
 """
 import asyncio
+import html
 import requests
 from typing import Dict
-from .base import NotificationClient
+from .base import NotificationClient, NotificationMessage
 
 
 class PushPlusClient(NotificationClient):
@@ -25,6 +26,23 @@ class PushPlusClient(NotificationClient):
         self.topic = topic
         self.api_url = "https://www.pushplus.plus/send"
 
+    def _build_html_content(self, message: NotificationMessage) -> str:
+        """生成 html 模板正文：两个链接都显示为「点击跳转」超链接。"""
+        lines = []
+        price_line = f"价格: {html.escape(str(message.price))}"
+        if message.value_score:
+            price_line += f"  推荐指数: {html.escape(str(message.value_score))}"
+        lines.append(f"<p>{price_line}</p>")
+        reason_html = html.escape(str(message.reason)).replace("\n", "<br/>")
+        lines.append(f"<p>原因: {reason_html}</p>")
+        if message.mobile_link:
+            href = html.escape(message.mobile_link, quote=True)
+            lines.append(f'<p>手机端链接: <a href="{href}">点击跳转</a></p>')
+        if message.desktop_link and message.desktop_link != "#":
+            href = html.escape(message.desktop_link, quote=True)
+            lines.append(f'<p>电脑端链接: <a href="{href}">点击跳转</a></p>')
+        return "".join(lines)
+
     async def send(self, product_data: Dict, reason: str) -> None:
         """发送 PushPlus 通知"""
         if not self.is_enabled():
@@ -35,9 +53,9 @@ class PushPlusClient(NotificationClient):
         payload = {
             "token": self.token,
             "title": message.notification_title,
-            "content": message.content,
-            # 正文是带换行的纯文本。html 模板会把换行吃掉。
-            "template": "txt",
+            "content": self._build_html_content(message),
+            # 用 html 模板才能把链接渲染成可点击的超链接
+            "template": "html",
         }
 
         if self.topic:

@@ -168,6 +168,10 @@ class ItemAnalysisDispatcher:
         if not analysis_result.get("is_recommended"):
             return
         try:
-            await self._notifier(item_data, analysis_result.get("reason", "无"))
+            notify_data = dict(item_data or {})
+            value_score = analysis_result.get("value_score")
+            if value_score is not None:
+                notify_data["推荐指数"] = f"{value_score}%"
+            await self._notifier(notify_data, analysis_result.get("reason", "无"))
         except Exception as exc:
             print(f"   [通知] 发送推荐通知失败: {exc}")
