@@ -182,6 +182,8 @@ const zhCN = {
     grid: {
       loading: '正在加载结果...',
       empty: '没有找到符合条件的商品记录。',
+      filteredOutHint: '当前筛选开着：{filters}，结果被全部过滤掉了（不代表没抓到数据）',
+      clearFilters: '清除筛选',
     },
     insights: {
       defaultTitle: '价格走势洞察',

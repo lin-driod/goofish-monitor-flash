@@ -41,6 +41,20 @@ const {
   startStatusScan,
 } = useResults()
 
+// 只把「会主动把结果清空」的筛选（仅看AI推荐 / 仅看关键词推荐）算进来。
+// include_hidden 默认 false 属正常态，不算“筛选开着”。
+const activeFilterLabels = computed(() => {
+  const labels: string[] = []
+  if (filters.ai_recommended_only) labels.push(t('results.filters.aiOnly'))
+  if (filters.keyword_recommended_only) labels.push(t('results.filters.keywordOnly'))
+  return labels
+})
+
+function clearFilters() {
+  filters.ai_recommended_only = false
+  filters.keyword_recommended_only = false
+}
+
 const isDeleteDialogOpen = ref(false)
 const isBlacklistDialogOpen = ref(false)
 const blacklistDraft = ref('')
@@ -187,7 +201,13 @@ async function handleSaveBlacklistRules() {
 
     <ResultsInsightsPanel :insights="insights" :selected-task-label="selectedTaskLabel" />
 
-    <ResultsGrid :results="results" :is-loading="isLoading" @toggle-block="toggleItemBlock" />
+    <ResultsGrid
+      :results="results"
+      :is-loading="isLoading"
+      :active-filter-labels="activeFilterLabels"
+      @toggle-block="toggleItemBlock"
+      @clear-filters="clearFilters"
+    />
 
     <Dialog v-model:open="isDeleteDialogOpen">
       <DialogContent class="sm:max-w-[420px]">

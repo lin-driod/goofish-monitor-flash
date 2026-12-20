@@ -2,18 +2,24 @@
 import type { ResultItem } from '@/types/result.d.ts'
 import { useI18n } from 'vue-i18n'
 import ResultCard from './ResultCard.vue'
+import { Button } from '@/components/ui/button'
 
 interface Props {
   results: ResultItem[]
   isLoading: boolean
+  activeFilterLabels?: string[]
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 const { t } = useI18n()
 
 const emit = defineEmits<{
   (e: 'toggle-block', item: ResultItem): void
+  (e: 'clear-filters'): void
 }>()
+
+const hasActiveFilters = () =>
+  Array.isArray(props.activeFilterLabels) && props.activeFilterLabels.length > 0
 const skeletonItems = Array.from({ length: 8 }, (_, index) => index)
 </script>
 
@@ -43,7 +49,18 @@ const skeletonItems = Array.from({ length: 8 }, (_, index) => index)
       </div>
     </div>
     <div v-else-if="results.length === 0" class="app-surface text-center py-12 text-gray-500">
-      {{ t('results.grid.empty') }}
+      <p>{{ t('results.grid.empty') }}</p>
+      <div
+        v-if="hasActiveFilters()"
+        class="mt-3 flex flex-col items-center gap-2 text-sm"
+      >
+        <p class="text-amber-600">
+          {{ t('results.grid.filteredOutHint', { filters: (activeFilterLabels || []).join(' / ') }) }}
+        </p>
+        <Button variant="outline" size="sm" @click="emit('clear-filters')">
+          {{ t('results.grid.clearFilters') }}
+        </Button>
+      </div>
     </div>
     <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
       <ResultCard v-for="item in results" :key="item.商品信息.商品ID" :item="item" @toggle-block="emit('toggle-block', $event)" />
