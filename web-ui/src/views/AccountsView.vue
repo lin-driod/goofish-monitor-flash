@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listAccounts, getAccount, createAccount, updateAccount, deleteAccount, checkAccountLogin, type AccountItem, type AccountLoginCheckResult } from '@/api/accounts'
+import { listAccounts, getAccount, createAccount, updateAccount, deleteAccount, checkAccountLogin, setAccountAutoRenew, type AccountItem, type AccountLoginCheckResult } from '@/api/accounts'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -58,6 +58,53 @@ async function handleCheckLogin(name: string) {
     toast({ title: t('accounts.loginCheck.failed'), description: (e as Error).message, variant: 'destructive' })
   } finally {
     checkingNames.value[name] = false
+  }
+}
+
+// ---- 账号自动续期（2026-12-20）----
+const autoRenewBusy = ref<Record<string, boolean>>({})
+function autoRenewState(name: string) {
+  return accounts.value.find(a => a.name === name)?.auto_renew || { enabled: false }
+}
+function autoRenewDotClass(name: string) {
+  const st = autoRenewState(name)
+  if (!st.enabled) return 'bg-slate-300'
+  if (st.last_ok === true) return 'bg-emerald-500'
+  if (st.last_ok === false) return 'bg-rose-500'
+  return 'bg-amber-400'
+}
+function autoRenewTooltip(name: string): string {
+  const st = autoRenewState(name)
+  if (!st.enabled) return ''
+  if (st.last_ok === true) return t('accounts.autoRenew.okHint', { time: st.last_run_at || '' })
+  if (st.last_ok === false) return t('accounts.autoRenew.errorHint', { error: st.last_error || '' })
+  return t('accounts.autoRenew.waiting')
+}
+async function handleToggleAutoRenew(name: string) {
+  if (autoRenewBusy.value[name]) return
+  const st = autoRenewState(name)
+  autoRenewBusy.value[name] = true
+  try {
+    const res = await setAccountAutoRenew(name, !st.enabled)
+    // 更新本地列表里的 auto_renew 状态（不整页刷新,灯立即变化）
+    accounts.value = accounts.value.map(a =>
+      a.name === name ? { ...a, auto_renew: res.auto_renew } : a,
+    )
+    if (res.auto_renew.enabled) {
+      toast({
+        title: t('accounts.autoRenew.enable'),
+        description: res.auto_renew.last_ok === false
+          ? t('accounts.autoRenew.errorHint', { error: res.auto_renew.last_error || '' })
+          : t('accounts.autoRenew.enabledOn'),
+        variant: res.auto_renew.last_ok === false ? 'destructive' : undefined,
+      })
+    } else {
+      toast({ title: t('accounts.autoRenew.disable'), description: t('accounts.autoRenew.enabledOff') })
+    }
+  } catch (e) {
+    toast({ title: t('accounts.autoRenew.toggleFailed'), description: (e as Error).message, variant: 'destructive' })
+  } finally {
+    autoRenewBusy.value[name] = false
   }
 }
 
@@ -218,6 +265,12 @@ onMounted(fetchAccounts)
                     :class="loginDotClass(account.name)"
                     :title="loginStatusText(account.name)"
                   ></span>
+                  <span
+                    v-if="autoRenewState(account.name).enabled"
+                    class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                    :class="autoRenewDotClass(account.name)"
+                    :title="autoRenewTooltip(account.name)"
+                  ></span>
                   <h3 class="truncate text-base font-semibold text-slate-900">{{ account.name }}</h3>
                 </div>
                 <Button size="sm" variant="outline" @click="goCreateTask(account.name)">{{ t('accounts.list.createTask') }}</Button>
@@ -226,6 +279,21 @@ onMounted(fetchAccounts)
             </div>
             <div class="mt-4 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" class="flex-1 min-w-[120px]" :disabled="checkingNames[account.name]" @click="handleCheckLogin(account.name)">{{ checkingNames[account.name] ? t('accounts.loginCheck.checking') : t('accounts.loginCheck.check') }}</Button>
+              <Button
+                size="sm"
+                :variant="autoRenewState(account.name).enabled ? 'default' : 'outline'"
+                class="flex-1 min-w-[120px]"
+                :disabled="autoRenewBusy[account.name]"
+                :title="autoRenewTooltip(account.name)"
+                @click="handleToggleAutoRenew(account.name)"
+              >
+                <span
+                  v-if="autoRenewState(account.name).enabled"
+                  class="inline-block h-2 w-2 shrink-0 rounded-full"
+                  :class="autoRenewDotClass(account.name)"
+                ></span>
+                {{ t('accounts.autoRenew.enable') }}
+              </Button>
               <Button size="sm" variant="outline" class="flex-1 min-w-[120px]" @click="openEditDialog(account.name)">{{ t('accounts.list.update') }}</Button>
               <Button size="sm" variant="destructive" class="flex-1 min-w-[120px]" @click="openDeleteDialog(account.name)">{{ t('accounts.list.delete') }}</Button>
             </div>
@@ -256,6 +324,12 @@ onMounted(fetchAccounts)
                       :class="loginDotClass(account.name)"
                       :title="loginStatusText(account.name)"
                     ></span>
+                    <span
+                      v-if="autoRenewState(account.name).enabled"
+                      class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                      :class="autoRenewDotClass(account.name)"
+                      :title="autoRenewTooltip(account.name)"
+                    ></span>
                     <span>{{ account.name }}</span>
                   </div>
                 </TableCell>
@@ -263,6 +337,20 @@ onMounted(fetchAccounts)
                 <TableCell class="text-right">
                   <div class="flex justify-end gap-2">
                     <Button size="sm" variant="outline" :disabled="checkingNames[account.name]" @click="handleCheckLogin(account.name)">{{ checkingNames[account.name] ? t('accounts.loginCheck.checking') : t('accounts.loginCheck.check') }}</Button>
+                    <Button
+                      size="sm"
+                      :variant="autoRenewState(account.name).enabled ? 'default' : 'outline'"
+                      :disabled="autoRenewBusy[account.name]"
+                      :title="autoRenewTooltip(account.name)"
+                      @click="handleToggleAutoRenew(account.name)"
+                    >
+                      <span
+                        v-if="autoRenewState(account.name).enabled"
+                        class="inline-block h-2 w-2 shrink-0 rounded-full"
+                        :class="autoRenewDotClass(account.name)"
+                      ></span>
+                      {{ t('accounts.autoRenew.enable') }}
+                    </Button>
                     <Button size="sm" variant="outline" @click="goCreateTask(account.name)">{{ t('accounts.list.createTask') }}</Button>
                     <Button size="sm" variant="outline" @click="openEditDialog(account.name)">{{ t('accounts.list.update') }}</Button>
                     <Button size="sm" variant="destructive" @click="openDeleteDialog(account.name)">{{ t('accounts.list.delete') }}</Button>

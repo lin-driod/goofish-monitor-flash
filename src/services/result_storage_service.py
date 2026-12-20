@@ -202,7 +202,10 @@ def load_processed_link_keys(keyword: str) -> set[str]:
     filename = build_result_filename(keyword)
     with sqlite_connection() as conn:
         rows = conn.execute(
-            "SELECT link_unique_key FROM result_items WHERE result_filename = ?",
+            # 2026-12-20 修复：expired（已失效）商品不计入「已处理」，
+            # 否则一键扫描标失效后，即便商品重新上架/重新有货也会被永久跳过。
+            "SELECT link_unique_key FROM result_items "
+            "WHERE result_filename = ? AND status != 'expired'",
             (filename,),
         ).fetchall()
     return {str(row["link_unique_key"]) for row in rows if row["link_unique_key"]}

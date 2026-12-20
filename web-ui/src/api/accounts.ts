@@ -1,8 +1,17 @@
 import { http } from '@/lib/http'
 
+export interface AccountAutoRenewState {
+  enabled: boolean
+  last_run_at?: string | null
+  last_ok?: boolean | null
+  last_error?: string | null
+  last_changed?: number | null
+}
+
 export interface AccountItem {
   name: string
   path: string
+  auto_renew?: AccountAutoRenewState
 }
 
 export interface AccountDetail extends AccountItem {
@@ -47,4 +56,26 @@ export interface AccountLoginCheckResult {
 
 export async function checkAccountLogin(name: string): Promise<AccountLoginCheckResult> {
   return await http(`/api/accounts/${encodeURIComponent(name)}/check-login`, { method: 'POST' })
+}
+
+export interface AccountAutoRenewResponse {
+  auto_renew: AccountAutoRenewState
+  run: {
+    ok: boolean
+    status?: string
+    changed?: number
+    message?: string
+    error?: string
+  } | null
+}
+
+export async function setAccountAutoRenew(
+  name: string,
+  enabled: boolean,
+): Promise<AccountAutoRenewResponse> {
+  return await http(`/api/accounts/${encodeURIComponent(name)}/auto-renew`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
 }

@@ -205,6 +205,45 @@
 再次写回无变化时不落盘，mtime 不动。
 
 
+---
+### 11. 审计修复批次 + 账号自动续期（2026-12-20）
+
+**修复（审计发现）**：
+- **expired 商品不再参与去重**：`result_storage_service.load_processed_link_keys`
+  SQL 加 `AND status != 'expired'`。以前一键扫描标失效后，商品重新上架也会被永久跳过。
+  实测：把一条改成 expired → processed keys 8 → 7（该商品不再被跳过）。
+- **AI 思考开关语义写反修复 + 思考强度支持**：
+  `src/config.py` 的 `get_ai_request_params` 与 `ai_client.py` 的 `_call_ai` 原来都是
+  `if ENABLE_THINKING: enable_thinking=False`（打开思考反而关掉）。
+  现在：`ENABLE_THINKING=true` → `enable_thinking: true`；`false` → `false`。
+  新增 `AI_THINKING_LEVEL`（`auto` 默认 / `low` / `medium` / `high` / `max`）：
+  非 auto 时在 `extra_body.reasoning.effort` 传强度（网关 `group/goodfish-monitor`
+  支持 reasoning levels，实测 medium 也 200）。
+  `.env` 已把 `ENABLE_THINKING=true`、`AI_THINKING_LEVEL=auto`。
+  注：SDK 3.72.0 的 chat.completions.create 不接受顶层 enable_thinking/reasoning，
+  必须走 `extra_body`（已实测确认生效、reasoning_tokens 有值）。
+
+**新功能：账号自动续期（账号管理页按钮）**：
+- 新增 `src/services/cookie_auto_renew_service.py`：按账号存开关状态
+  `logs/cookie_auto_renew.json`；`renew_account_now(name)` 复用 `check_account_login`
+  （调 loginuser 接口 + `_persist_session_cookies` 写回 cookie）。
+- `scheduler_service.py`：新增 `account_cookie_auto_renew` job，
+  `IntervalTrigger(minutes=60)`，只跑「开启了自动续期」的账号，与任务完全脱钩。
+- `src/api/routes/accounts.py`：
+  - `GET /api/accounts` 每项多返回 `auto_renew` 状态
+  - 新增 `POST /api/accounts/{name}/auto-renew` body `{"enabled": true/false}`；
+    开启时会立即跑一次续期并返回结果。
+- 前端 `AccountsView.vue`（移动端卡片 + 桌面表格都加了）：
+  - 按钮「账号自动续期」（点击切换开/关，开启后按钮变高亮）
+  - 状态灯：enabled=false 不亮灯；enabled + last_ok=true → 绿灯；last_ok=false → 红灯；
+    enabled 且还没跑过 → 黄灯
+  - 列表账号名旁也加了同样的灯（仅开启时显示）
+- i18n：zh-CN-extra / en-US-extra 新增 `accounts.autoRenew.*`。
+
+**实测**：开 1550590078 → 立即续期 ok（valid，changed 0）→ 灯绿；关 → 灯灭；
+伪造不存在账号 → last_ok=false → 红；手动跑调度任务 → `[自动续期] 本轮检查 1 个开启账号` 正常。
+测试后状态已清空（logs/cookie_auto_renew.json 恢复 {}）。
+
 ## 与上游同步
 
 

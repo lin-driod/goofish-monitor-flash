@@ -181,6 +181,18 @@ const enUSExtra = {
       update: 'Update',
       delete: 'Delete',
     },
+    autoRenew: {
+      enable: 'Account Auto Renew',
+      disable: 'Disable Auto Renew',
+      enabledOn: 'Auto renew enabled: cookie refreshed hourly',
+      enabledOff: 'Auto renew disabled',
+      running: 'Renewing...',
+      runningHint: 'Renewing (auto every hour)',
+      okHint: 'Auto renew OK (last {time})',
+      errorHint: 'Auto renew failed: {error}',
+      waiting: 'Enabled, waiting for first renewal',
+      toggleFailed: 'Failed to toggle auto renew',
+    },
     loginCheck: {
       check: 'Check Login',
       checking: 'Checking...',

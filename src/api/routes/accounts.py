@@ -69,11 +69,15 @@ async def list_accounts():
         return []
     files = [f for f in os.listdir(state_dir) if f.endswith(".json")]
     accounts = []
+    from src.services.cookie_auto_renew_service import get_auto_renew_state
+
     for filename in sorted(files):
         name = filename[:-5]
         accounts.append({
             "name": name,
             "path": os.path.join(state_dir, filename),
+            # 2026-12-20：自动续期状态（前端按钮的灯用它）
+            "auto_renew": get_auto_renew_state(name),
         })
     return accounts
 
@@ -147,3 +151,40 @@ async def check_account_login_status(name: str):
             print(f"[账号{'%s' % account_name}] 登录失效通知发送失败: {exc}")
 
     return result
+
+
+class AutoRenewRequest(BaseModel):
+    enabled: bool
+
+
+@router.post("/{name}/auto-renew", response_model=dict)
+async def set_account_auto_renew(name: str, data: AutoRenewRequest):
+    """开/关某账号的「账号自动续期」（Cookie 每小时续期，与任务脱钩）。
+
+    开启后会立即跑一次，返回 {auto_renew, run}；关闭直接返回 {auto_renew}。
+    """
+    account_name = _validate_name(name)
+    path = _account_path(account_name)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="账号不存在")
+
+    from src.services.cookie_auto_renew_service import (
+        set_auto_renew_enabled,
+        renew_account_now,
+    )
+
+    state = set_auto_renew_enabled(account_name, bool(data.enabled))
+    run_result = None
+    if data.enabled:
+        import asyncio
+
+        try:
+            run_result = await asyncio.to_thread(
+                renew_account_now, account_name, _state_dir()
+            )
+            from src.services.cookie_auto_renew_service import get_auto_renew_state
+
+            state = get_auto_renew_state(account_name)
+        except Exception as exc:  # 立即跑失败不影响开启开关
+            print(f"[自动续期] 立即续期失败（账号 {account_name}）: {exc}")
+    return {"auto_renew": state, "run": run_result}

@@ -46,7 +46,7 @@ LOGIN_IS_EDGE = os.getenv("LOGIN_IS_EDGE", "false").lower() == "true"
 RUNNING_IN_DOCKER = os.getenv("RUNNING_IN_DOCKER", "false").lower() == "true"
 AI_DEBUG_MODE = os.getenv("AI_DEBUG_MODE", "false").lower() == "true"
 SKIP_AI_ANALYSIS = os.getenv("SKIP_AI_ANALYSIS", "false").lower() == "true"
-ENABLE_THINKING = os.getenv("ENABLE_THINKING", "false").lower() == "true"
+ENABLE_THINKING = os.getenv("ENABLE_THINKING", "true").lower() != "false"
 ENABLE_RESPONSE_FORMAT = os.getenv("ENABLE_RESPONSE_FORMAT", "true").lower() == "true"
 
 # --- Headers ---
@@ -93,9 +93,23 @@ if not all([BASE_URL, MODEL_NAME]) and 'prompt_generator.py' in sys.argv[0]:
 def get_ai_request_params(**kwargs):
     """
     构建AI请求参数，根据ENABLE_THINKING和ENABLE_RESPONSE_FORMAT环境变量决定是否添加相应参数
+
+    2026-12-20 修正：原实现 `if ENABLE_THINKING: enable_thinking=False` 语义写反
+    （开了思考反而发关闭）。现在 true = 打开思考，false = 关闭。
+    另支持 AI_THINKING_LEVEL（auto/low/medium/high/max）传 reasoning.effort。
     """
-    if ENABLE_THINKING:
-        kwargs["extra_body"] = {"enable_thinking": False}
+    extra_body = kwargs.get("extra_body")
+    if extra_body is not None and not isinstance(extra_body, dict):
+        extra_body = None
+    extra_body = dict(extra_body or {})
+    extra_body["enable_thinking"] = bool(ENABLE_THINKING)
+    thinking_level = str(os.getenv("AI_THINKING_LEVEL", "auto") or "auto").strip().lower()
+    if ENABLE_THINKING and thinking_level in ("low", "medium", "high", "max"):
+        reasoning = extra_body.get("reasoning")
+        reasoning = dict(reasoning) if isinstance(reasoning, dict) else {}
+        reasoning["effort"] = thinking_level
+        extra_body["reasoning"] = reasoning
+    kwargs["extra_body"] = extra_body
     
     # 如果禁用结构化输出，则移除 text.format 配置
     if not ENABLE_RESPONSE_FORMAT and "text" in kwargs:

@@ -181,6 +181,18 @@ const zhCNExtra = {
       update: '更新',
       delete: '删除',
     },
+    autoRenew: {
+      enable: '账号自动续期',
+      disable: '关闭自动续期',
+      enabledOn: '账号自动续期已开启，每小时自动续一次 Cookie',
+      enabledOff: '已关闭账号自动续期',
+      running: '续期中...',
+      runningHint: '正在续期（每小时自动一次）',
+      okHint: '自动续期正常（上次 {time}）',
+      errorHint: '自动续期失败：{error}',
+      waiting: '已开启，等待首次续期',
+      toggleFailed: '切换自动续期失败',
+    },
     loginCheck: {
       check: '检测登录',
       checking: '检测中...',

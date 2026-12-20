@@ -229,8 +229,24 @@ class AIClient:
             if not use_temperature:
                 request_params = remove_temperature_param(request_params)
 
-            if self.settings.enable_thinking:
-                request_params["extra_body"] = {"enable_thinking": False}
+            # 2026-12-20 修正：enable_thinking 语义反了（开着思考却发 False）；同时支持思考强度
+            _body = request_params.get("extra_body")
+            _body = dict(_body) if isinstance(_body, dict) else {}
+            _body["enable_thinking"] = bool(self.settings.enable_thinking)
+            _thinking_level = str(
+                os.getenv("AI_THINKING_LEVEL", "auto") or "auto"
+            ).strip().lower()
+            if self.settings.enable_thinking and _thinking_level in (
+                "low",
+                "medium",
+                "high",
+                "max",
+            ):
+                _reasoning = _body.get("reasoning")
+                _reasoning = dict(_reasoning) if isinstance(_reasoning, dict) else {}
+                _reasoning["effort"] = _thinking_level
+                _body["reasoning"] = _reasoning
+            request_params["extra_body"] = _body
 
             try:
                 response = await create_ai_response_async(
