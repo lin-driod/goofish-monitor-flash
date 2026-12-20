@@ -1,3 +1,4 @@
+# re-register workflow: touch after repo fork
 name: windows-portable
 
 # 构建 Windows 便携包（内含 Python 运行时 + 依赖 + 前端产物），
