@@ -1,309 +1,135 @@
-# Xianyu Intelligent Monitor Bot
+# goodfish-monitor-flash
 
-[中文](README.md) ｜ [English]
+**Xianyu (闲鱼) product monitor · lightweight enhanced fork** — based on [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor).
 
-A Playwright and AI-powered multi-task real-time monitoring tool for Xianyu (闲鱼), featuring a complete web management interface.
+Playwright + AI multi-task real-time Xianyu monitoring with a full web management interface.
 
-## Core Features
+[中文](README.md) | [English] | [Full changelog](CHANGES.md)
 
-- **Web Visual Management**: Task management, account management, AI criteria editing, run logs, results browsing
-- **AI-Driven**: Natural language task creation, multimodal model for in-depth product analysis
-- **Multi-Task Concurrency**: Independent configuration for keywords, prices, filters, and AI prompts
-- **SQLite as Primary Storage**: Tasks, results, and price history are persisted in one embedded database instead of repeatedly scanning `jsonl`
-- **Advanced Filtering**: Free shipping, new listing time range, province/city/district filtering
-- **Instant Notifications**: Supports ntfy.sh, WeChat Work (企业微信), Bark, Telegram, Webhook
-- **Scheduled Tasks**: Cron expression configuration for periodic tasks
-- **Account & Proxy Rotation**: Multi-account management, task-account binding, proxy pool rotation with failure retry
-- **Docker Deployment**: One-click containerized deployment
+---
 
-## Screenshots
+## ✨ Why this fork (vs. ai-goofish-monitor)
 
-![Monitoring Overview](static/img.png)
-![Task Management](static/img_1.png)
-![Result Viewer](static/img_2.png)
-![Notification Settings](static/img_3.png)
+> The upstream project is excellent. This fork fixes the issues I hit in daily use and adds a few practical features.
+> See [CHANGES.md](CHANGES.md) for the full diff.
 
-## Quick Start
+### 🔍 Monitoring experience
 
-### Requirements
+- **Automatic price refresh** — when an already-seen item shows up again with a new price, the card price is updated (upstream keeps the first-seen price).
+- **One-click expired-item scan** — a 「扫描失效」 button checks each active item (sold / delisted) and marks it expired: **grayscale card + "卖掉了" stamp + auto-sink to the bottom**.
+- **Publish-time window filter** — items outside the "new publish" window (default 12h, configurable) are filtered before opening detail pages, saving requests and time.
 
-- Python 3.10+
-- Node.js + npm (`Node v20.18.3` has been verified to complete the frontend build)
-- Playwright CLI and Chromium. Before the first local run, install them with `python3 -m pip install playwright && python3 -m playwright install chromium`
-- Chrome or Edge on desktop systems. On Linux, Chromium also works. `start.sh` checks this prerequisite before continuing
+### 👤 Accounts & risk control
+
+- **Account login status check** — one button per account: 🟢 valid / 🔴 expired / 🟡 unknown.
+- **Better rotation rules** (configurable in settings):
+  - login expired → **switch account immediately**, no retry with the same account;
+  - risk control / rate limit → retry the same account up to 2 times, then switch.
+- **Fixed swallowed risk-control error** — upstream caught `RiskControlError` in an inner `except Exception`, so the same account kept hitting risk control repeatedly; this fork re-raises it to the rotation loop.
+- **Fixed rotation switch bouncing back** — the settings toggle didn't persist (`v-model:checked` was wrong).
+
+### 📱 Notifications
+
+- **Clickable links** — both "mobile / desktop link" lines render as **点击跳转** hyperlinks (mobile opens Xianyu app, desktop opens the web page).
+- **Value score** — the push shows the AI value score next to the price, e.g. `价格: ¥504  推荐指数: 75%`.
+- Desktop links are shortened to `https://www.goofish.com/item?id=xxx` (tracking params stripped).
+
+### 🖥️ Runs on low-spec machines
+
+- Playwright operation timeouts raised **20–60s → 200s**.
+- `BROWSER_CHANNEL=headless-shell` support: use Playwright's lightweight headless shell (less memory, faster start).
+
+### 🧩 Other polish
+
+- Result card: mobile uses sharexy link (opens Xianyu app), added "copy link" button, shows publish time.
+- All differences tracked in [CHANGES.md](CHANGES.md).
+
+---
+
+## 🚀 Quick start
+
+### Docker
 
 ```bash
-git clone https://github.com/Usagi-org/ai-goofish-monitor
-cd ai-goofish-monitor
+git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
 cp .env.example .env
-```
-
-### Minimum Configuration
-
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `OPENAI_API_KEY` | AI model API key | Yes |
-| `OPENAI_BASE_URL` | OpenAI-compatible API base URL | Yes |
-| `OPENAI_MODEL_NAME` | Model name with image input support | Yes |
-| `WEB_USERNAME` / `WEB_PASSWORD` | Web UI login credentials, default `admin/admin123` | No |
-
-See "Configuration" below for the rest.
-
-### Start Locally
-
-```bash
-chmod +x start.sh
-./start.sh
-```
-
-`start.sh` first validates the Playwright CLI and browser prerequisites. Once they are available, it installs project dependencies, builds the frontend, copies the artifacts, and starts the backend.
-
-### First-Time Setup
-
-1. Open the default Web UI at `http://127.0.0.1:8000` and sign in.
-2. Go to "Xianyu Account Management" and use the [Chrome Extension](https://chromewebstore.google.com/detail/xianyu-login-state-extrac/eidlpfjiodpigmfcahkmlenhppfklcoa) to export and paste the Xianyu login-state JSON.
-3. Login-state files are stored in `state/`, for example `state/acc_1.json`.
-4. Go back to "Task Management", create a task, bind an account if needed, and run it.
-
-### Create Your First Task
-
-- `AI mode`: fill in the requirement description. Submission opens a separate progress dialog while the criteria are generated asynchronously.
-- `Keyword mode`: provide keyword rules and the task is created immediately.
-- `Region filter`: now uses a province / city / district selector backed by an embedded Xianyu page snapshot instead of manual text input.
-
-## 🐳 Docker Deployment (Recommended)
-
-```bash
-git clone https://github.com/Usagi-org/ai-goofish-monitor && cd ai-goofish-monitor
-cp .env.example .env
-vim .env # fill in the required values
+vim .env
 docker compose up -d
 docker compose logs -f app
-docker compose down
 ```
 
-- Default Web UI: `http://127.0.0.1:8000`
-- The published Docker image already includes Chromium, so no extra browser install is required on the host.
-- Update image: `docker compose pull && docker compose up -d`
-- If you change `SERVER_PORT` in `.env`, update the `ports` mapping in `docker-compose.yaml` as well.
-- `docker-compose.yaml` now mounts the primary SQLite database directory as `./data:/app/data`, with the default database file at `data/app.sqlite3`
-- These paths are persisted by default:
-  - `data/` for the SQLite primary store (tasks, results, price history)
-  - `state/` for login-state cookie files
-  - `prompts/` for task prompt files
-  - `logs/` for runtime logs
-  - `images/` for downloaded product images and per-task temporary image folders
-  - `config.json`, `jsonl/`, and `price_history/` as legacy sources for the first SQLite migration
+### Local / development
 
-### Storage and Migration
-
-- SQLite is now the online primary storage, with the default path `data/app.sqlite3`
-- You can override the database path with `APP_DATABASE_FILE`; Docker sets it to `/app/data/app.sqlite3`
-- On startup, the app initializes the schema and tries to import existing data once from legacy `config.json`, `jsonl/`, and `price_history/`
-- `state/`, `prompts/`, `logs/`, and `images/` remain filesystem-based and are not stored in SQLite
-- Product images are temporarily downloaded to `images/task_images_<task_name>/` and are normally cleaned up when the task finishes
-- After the first upgrade and after verifying the database contents in `data/app.sqlite3`, you can decide whether to keep the legacy `config.json`, `jsonl/`, and `price_history/` mounts
-
-## User Guide
-
-<details>
-<summary>Click to expand Web UI usage notes</summary>
-
-### Task Management
-
-- Supports AI creation, keyword rules, price range, new listing filters, region filters, account binding, and cron scheduling.
-- AI task creation runs as a background job and shows a dedicated progress dialog after submission.
-- Region filtering can greatly reduce results, so leaving it empty is the safer default.
-
-### Account Management
-
-- Import, update, and delete Xianyu login states.
-- Each task can bind a specific account or leave account selection to the system.
-
-### Results and Logs
-
-- The results page and export endpoints now query SQLite instead of directly scanning `jsonl` files.
-- The logs page is the first place to inspect login-state expiry, anti-bot issues, or AI call failures.
-
-### System Settings
-
-- View system status, edit prompts, and adjust proxy / rotation-related settings.
-
-</details>
-
-## Developer Guide
-
-### Local Development
+Requirements: Python 3.10+, Node.js + npm, Playwright CLI + Chromium.
 
 ```bash
-# backend
-python -m src.app
-# or
-uvicorn src.app:app --host 0.0.0.0 --port 8000 --reload
-
-# frontend
-cd web-ui
-npm install
-npm run dev
+git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
+cp .env.example .env
+vim .env
+./start.sh
+# or: python -m src.app
 ```
 
-- FastAPI initializes SQLite on startup and performs the one-time legacy import from `config.json/jsonl/price_history` when needed
-- `spider_v2.py` now loads tasks from SQLite by default; JSON config is only used when `--config <path>` is passed explicitly
-- The default local database path is `data/app.sqlite3`
-- The Vite dev server proxies `/api`, `/auth`, and `/ws` to `http://127.0.0.1:8000`.
-- `npm run build` writes `web-ui/dist/`, and `start.sh` copies it to the repository root `dist/`.
-- FastAPI serves `dist/index.html` and `dist/assets/` from the repository root.
-- `./start.sh` prints the default app URL `http://localhost:8000` and API docs URL `http://localhost:8000/docs`.
+- Default web UI: `http://127.0.0.1:8000`
+- For full documentation (configuration, Web UI guide, Windows one-click deploy), see the [upstream README](https://github.com/Usagi-org/ai-goofish-monitor/blob/master/README_EN.md).
 
-### Validation
+### Key configuration (excerpt)
+
+| Variable | Description |
+|---|---|
+| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL_NAME` | AI model access (required) |
+| `WEB_USERNAME` / `WEB_PASSWORD` | Web UI login (default `admin/admin123`, change it) |
+| `PUSHPLUS_TOKEN` / `PUSHPLUS_TOPIC` | PushPlus push (supports the new hyperlink style) |
+| `ACCOUNT_ROTATION_ENABLED` / `ACCOUNT_ROTATION_MODE` | Account rotation (`on_failure` = rotate after failure) |
+| `ACCOUNT_ROTATION_RETRY_LIMIT` | Retries per account on risk control (default 2) |
+| `BROWSER_CHANNEL` | `headless-shell` = lightweight headless shell |
+| `RUN_HEADLESS` | Run headless |
+
+---
+
+## 🔄 Syncing with upstream
 
 ```bash
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest
-cd web-ui && npm run build
+git fetch upstream
+git log --oneline HEAD..upstream/master
+git rebase upstream/master    # or: git merge upstream/master
 ```
 
-### Task Creation API
+If you cloned this repo without an `upstream` remote:
 
-<details>
-<summary>Click to expand API behavior</summary>
-
-- `POST /api/tasks/generate`
-  - `decision_mode=ai`: returns `202` with a `job`; the client should poll for progress.
-  - `decision_mode=keyword`: returns the created task directly.
-- `GET /api/tasks/generate-jobs/{job_id}`: fetch AI task-generation progress.
-- `POST /auth/status`: validate Web UI credentials.
-
-</details>
-
-## Configuration
-
-<details>
-<summary>Click to expand common configuration items</summary>
-
-### AI and Runtime
-
-- `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL_NAME`: required AI model settings.
-- `PROXY_URL`: dedicated HTTP/SOCKS5 proxy for AI requests.
-- `RUN_HEADLESS`: whether the scraper runs headless; keep it `true` in Docker.
-- `SERVER_PORT`: backend port, default `8000`.
-- `LOGIN_IS_EDGE`: use Edge instead of Chrome locally; Docker images do not bundle Edge and always run with Chromium.
-- `PCURL_TO_MOBILE`: convert desktop item URLs to mobile URLs.
-
-### Notifications
-
-- `NTFY_TOPIC_URL`
-- `GOTIFY_URL` / `GOTIFY_TOKEN`
-- `BARK_URL`
-- `WX_BOT_URL`
-- `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_API_BASE_URL`
-- `WEBHOOK_*`
-
-### Proxy Rotation and Failure Guard
-
-- `PROXY_ROTATION_ENABLED`
-- `PROXY_ROTATION_MODE`
-- `PROXY_POOL`
-- `PROXY_ROTATION_RETRY_LIMIT`
-- `PROXY_BLACKLIST_TTL`
-- `TASK_FAILURE_THRESHOLD`
-- `TASK_FAILURE_PAUSE_SECONDS`
-- `TASK_FAILURE_GUARD_PATH`
-
-See `.env.example` for the full list.
-
-</details>
-
-## Web Authentication
-
-<details>
-<summary>Click to expand authentication notes</summary>
-
-- The Web UI uses a login page and validates credentials through `POST /auth/status`.
-- After login, the frontend stores local auth state for route guards and WebSocket startup.
-- The default credentials are `admin/admin123`; change them in production.
-
-</details>
-
-## 🚀 Workflow
-
-The diagram below shows the core processing flow of a monitoring task. The main service runs in `src.app` and launches one or more task processes based on user actions or schedule triggers.
-
-```mermaid
-graph TD
-    A[Start Monitoring Task] --> B[Select Account/Proxy Configuration];
-    B --> C[Task: Search Products];
-    C --> D{Found New Products?};
-    D -- Yes --> E[Scrape Product Details & Seller Info];
-    E --> F[Download Product Images];
-    F --> G[Call AI for Analysis];
-    G --> H{AI Recommended?};
-    H -- Yes --> I[Send Notification];
-    H -- No --> J[Save Record to SQLite];
-    I --> J;
-    D -- No --> K[Next Page/Wait];
-    K --> C;
-    J --> C;
-    C --> L{Risk Control/Exception?};
-    L -- Yes --> M[Account/Proxy Rotation and Retry];
-    M --> C;
+```bash
+git remote add upstream https://github.com/Usagi-org/ai-goofish-monitor.git
 ```
 
-## FAQ
+---
 
-<details>
-<summary>Click to expand FAQ</summary>
+## 📄 License
 
-### Why does AI task creation take time?
+- Modifications and additions in this fork: **Apache License 2.0** → [LICENSE](LICENSE)
+- Upstream ai-goofish-monitor: **MIT License** (Copyright (c) 2025 dingyufei615) → preserved in [LICENSE-MIT](LICENSE-MIT)
+- Attribution → [NOTICE](NOTICE)
 
-In AI mode, the system generates analysis criteria before the task itself is created. This now runs as a background job with a separate progress dialog instead of blocking the task form.
+---
 
-### Why is the region filter optional by default?
+## 💛 Credits
 
-Region filtering can sharply reduce result volume. Leave it empty if you want a broader market scan first.
+**Special thanks to the original author [dingyufei615](https://github.com/dingyufei615) and [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor)** — this excellent open-source project is the foundation of everything here.
 
-### Why does the app say the frontend build artifacts are missing?
-
-It means the repository root `dist/` directory is missing. Run `./start.sh`, or build the frontend in `web-ui/` and make sure the artifacts are copied to the root `dist/`.
-
-### Why does `./start.sh` complain about missing Playwright or a browser?
-
-The script performs a prerequisite check before installing project dependencies. Install the Playwright CLI and Chromium first, then make sure Chrome, Edge, or Chromium is available on the system and rerun `./start.sh`.
-
-</details>
-
-## Acknowledgments
-
-<details>
-<summary>Click to expand acknowledgments</summary>
-
-This project referenced the following excellent projects during development. Special thanks to:
+Also thanks to the projects and community mentioned in the upstream README:
 
 - [superboyyy/xianyu_spider](https://github.com/superboyyy/xianyu_spider)
+- [LinuxDo](https://linux.do/) community
+- ClaudeCode / Gemini / Codex and other model tools
 
-Also thanks to LinuxDo contributors for script contributions:
+---
 
-- [@jooooody](https://linux.do/u/jooooody/summary)
+## ⚠️ Disclaimer
 
-And thanks to the [LinuxDo](https://linux.do/) community.
+For learning and technical research only. Respect Xianyu's terms of service and avoid excessively frequent requests.
+See [DISCLAIMER.md](DISCLAIMER.md).
 
-Also thanks to ClaudeCode/Gemini/Codex and other model tools for freeing our hands and experiencing the joy of Vibe Coding.
-
-</details>
-
-
-## Notices
-
-<details>
-<summary>Click to expand notice details</summary>
-
-- Please comply with Xianyu's user agreement and robots.txt rules. Do not make frequent requests to avoid burdening the server or having your account restricted.
-- This project is for learning and technical research purposes only. Do not use it for illegal purposes.
-- This project is released under the [MIT License](LICENSE), provided "as is", without any form of warranty.
-- The project authors and contributors are not responsible for any direct, indirect, incidental, or special damages or losses caused by the use of this software.
-- For more details, please refer to the [Disclaimer](DISCLAIMER.md) file.
-
-</details>
+---
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Usagi-org/ai-goofish-monitor&type=Date)](https://www.star-history.com/#Usagi-org/ai-goofish-monitor&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=lin-driod/goodfish-monitor-flash&type=Date)](https://www.star-history.com/#lin-driod/goodfish-monitor-flash&Date)

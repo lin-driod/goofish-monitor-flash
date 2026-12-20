@@ -1,0 +1,24 @@
+goodfish-monitor-flash
+Copyright 2026 lin-driod
+
+This product is a modified version of ai-goofish-monitor.
+
+Upstream project:
+  ai-goofish-monitor
+  https://github.com/Usagi-org/ai-goofish-monitor
+  Copyright (c) 2025 dingyufei615
+  Licensed under the MIT License
+
+The original MIT License text is preserved in LICENSE-MIT.
+Modifications and additions in this fork are licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+Modifications include (see CHANGES.md for the full list):
+  - Price refresh for deduplicated items
+  - On-demand expired item status scan (grayscale card + stamp)
+  - Account login status check (traffic light)
+  - Reworked account rotation rules and fixed swallowed risk-control error
+  - Push notification links rendered as clickable hyperlinks + value score
+  - Fixed rotation switch binding in settings panel
+  - Publish-time window filter, longer timeouts, headless-shell support,
+    mobile share link and copy-link button in result cards
