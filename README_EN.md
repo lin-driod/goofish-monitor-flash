@@ -1,4 +1,4 @@
-# goodfish-monitor-flash
+# goofish-monitor-flash
 
 **Xianyu (闲鱼) product monitor · lightweight enhanced fork** — based on [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor).
 
@@ -51,7 +51,7 @@ Playwright + AI multi-task real-time Xianyu monitoring with a full web managemen
 ### Docker
 
 ```bash
-git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
+git clone https://github.com/lin-driod/goofish-monitor-flash && cd goofish-monitor-flash
 cp .env.example .env
 vim .env
 docker compose up -d
@@ -63,7 +63,7 @@ docker compose logs -f app
 Requirements: Python 3.10+, Node.js + npm, Playwright CLI + Chromium.
 
 ```bash
-git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
+git clone https://github.com/lin-driod/goofish-monitor-flash && cd goofish-monitor-flash
 cp .env.example .env
 vim .env
 ./start.sh
@@ -132,4 +132,4 @@ See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=lin-driod/goodfish-monitor-flash&type=Date)](https://www.star-history.com/#lin-driod/goodfish-monitor-flash&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=lin-driod/goofish-monitor-flash&type=Date)](https://www.star-history.com/#lin-driod/goofish-monitor-flash&Date)

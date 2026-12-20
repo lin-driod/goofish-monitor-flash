@@ -1,4 +1,4 @@
-# goodfish-monitor-flash
+# goofish-monitor-flash
 
 **闲鱼商品监控 · 轻量增强版** —— 基于 [Usagi-org/ai-goofish-monitor](https://github.com/Usagi-org/ai-goofish-monitor) 的个人自用 fork。
 
@@ -51,7 +51,7 @@ Playwright + AI 的闲鱼多任务实时监控，带完整 Web 管理界面。
 ### Docker 部署
 
 ```bash
-git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
+git clone https://github.com/lin-driod/goofish-monitor-flash && cd goofish-monitor-flash
 cp .env.example .env
 vim .env
 docker compose up -d
@@ -63,7 +63,7 @@ docker compose logs -f app
 环境要求：Python 3.10+、Node.js + npm、Playwright CLI 与 Chromium。
 
 ```bash
-git clone https://github.com/lin-driod/goodfish-monitor-flash && cd goodfish-monitor-flash
+git clone https://github.com/lin-driod/goofish-monitor-flash && cd goofish-monitor-flash
 cp .env.example .env
 vim .env
 ./start.sh
@@ -133,4 +133,4 @@ git remote add upstream https://github.com/Usagi-org/ai-goofish-monitor.git
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=lin-driod/goodfish-monitor-flash&type=Date)](https://www.star-history.com/#lin-driod/goodfish-monitor-flash&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=lin-driod/goofish-monitor-flash&type=Date)](https://www.star-history.com/#lin-driod/goofish-monitor-flash&Date)
