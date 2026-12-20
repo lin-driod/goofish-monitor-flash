@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listAccounts, getAccount, createAccount, updateAccount, deleteAccount, type AccountItem } from '@/api/accounts'
+import { listAccounts, getAccount, createAccount, updateAccount, deleteAccount, checkAccountLogin, type AccountItem, type AccountLoginCheckResult } from '@/api/accounts'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -27,6 +27,39 @@ const newContent = ref('')
 const editName = ref('')
 const editContent = ref('')
 const deleteName = ref('')
+const loginCheckResults = ref<Record<string, AccountLoginCheckResult>>({})
+const checkingNames = ref<Record<string, boolean>>({})
+function loginDotClass(name: string) {
+  const r = loginCheckResults.value[name]
+  if (!r) return 'bg-slate-300'
+  if (r.status === 'valid') return 'bg-emerald-500'
+  if (r.status === 'expired') return 'bg-rose-500'
+  return 'bg-amber-400'
+}
+function loginStatusText(name: string) {
+  const r = loginCheckResults.value[name]
+  if (!r) return ''
+  return r.message || ''
+}
+async function handleCheckLogin(name: string) {
+  if (checkingNames.value[name]) return
+  checkingNames.value[name] = true
+  try {
+    const res = await checkAccountLogin(name)
+    loginCheckResults.value = { ...loginCheckResults.value, [name]: res }
+    if (res.status === 'valid') {
+      toast({ title: t('accounts.loginCheck.valid'), description: res.message })
+    } else if (res.status === 'expired') {
+      toast({ title: t('accounts.loginCheck.expired'), description: res.message, variant: 'destructive' })
+    } else {
+      toast({ title: t('accounts.loginCheck.unknown'), description: res.message, variant: 'destructive' })
+    }
+  } catch (e) {
+    toast({ title: t('accounts.loginCheck.failed'), description: (e as Error).message, variant: 'destructive' })
+  } finally {
+    checkingNames.value[name] = false
+  }
+}
 
 async function fetchAccounts() {
   isLoading.value = true
@@ -179,12 +212,20 @@ onMounted(fetchAccounts)
           >
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-3">
-                <h3 class="truncate text-base font-semibold text-slate-900">{{ account.name }}</h3>
+                <div class="flex min-w-0 items-center gap-2">
+                  <span
+                    class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                    :class="loginDotClass(account.name)"
+                    :title="loginStatusText(account.name)"
+                  ></span>
+                  <h3 class="truncate text-base font-semibold text-slate-900">{{ account.name }}</h3>
+                </div>
                 <Button size="sm" variant="outline" @click="goCreateTask(account.name)">{{ t('accounts.list.createTask') }}</Button>
               </div>
               <p class="break-all text-sm text-slate-500">{{ account.path }}</p>
             </div>
             <div class="mt-4 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" class="flex-1 min-w-[120px]" :disabled="checkingNames[account.name]" @click="handleCheckLogin(account.name)">{{ checkingNames[account.name] ? t('accounts.loginCheck.checking') : t('accounts.loginCheck.check') }}</Button>
               <Button size="sm" variant="outline" class="flex-1 min-w-[120px]" @click="openEditDialog(account.name)">{{ t('accounts.list.update') }}</Button>
               <Button size="sm" variant="destructive" class="flex-1 min-w-[120px]" @click="openDeleteDialog(account.name)">{{ t('accounts.list.delete') }}</Button>
             </div>
@@ -208,10 +249,20 @@ onMounted(fetchAccounts)
                 <TableCell colspan="3" class="h-20 text-center text-muted-foreground">{{ t('accounts.list.empty') }}</TableCell>
               </TableRow>
               <TableRow v-else v-for="account in accounts" :key="account.name">
-                <TableCell class="font-medium">{{ account.name }}</TableCell>
+                <TableCell class="font-medium">
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                      :class="loginDotClass(account.name)"
+                      :title="loginStatusText(account.name)"
+                    ></span>
+                    <span>{{ account.name }}</span>
+                  </div>
+                </TableCell>
                 <TableCell class="text-sm text-gray-500">{{ account.path }}</TableCell>
                 <TableCell class="text-right">
                   <div class="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" :disabled="checkingNames[account.name]" @click="handleCheckLogin(account.name)">{{ checkingNames[account.name] ? t('accounts.loginCheck.checking') : t('accounts.loginCheck.check') }}</Button>
                     <Button size="sm" variant="outline" @click="goCreateTask(account.name)">{{ t('accounts.list.createTask') }}</Button>
                     <Button size="sm" variant="outline" @click="openEditDialog(account.name)">{{ t('accounts.list.update') }}</Button>
                     <Button size="sm" variant="destructive" @click="openDeleteDialog(account.name)">{{ t('accounts.list.delete') }}</Button>

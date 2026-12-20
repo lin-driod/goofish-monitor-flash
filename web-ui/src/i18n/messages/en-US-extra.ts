@@ -181,6 +181,14 @@ const enUSExtra = {
       update: 'Update',
       delete: 'Delete',
     },
+    loginCheck: {
+      check: 'Check Login',
+      checking: 'Checking...',
+      valid: 'Login is valid',
+      expired: 'Login expired',
+      unknown: 'Unable to determine login status',
+      failed: 'Check failed',
+    },
     createDialog: {
       title: 'Add Goofish Account',
       description: 'Paste the JSON extracted by the Chrome extension.',

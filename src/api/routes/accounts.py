@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import List
 from src.infrastructure.config.env_manager import env_manager
+from src.services.account_login_check_service import check_account_login
 
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -124,3 +125,15 @@ async def delete_account(name: str):
         raise HTTPException(status_code=404, detail="账号不存在")
     os.remove(path)
     return {"message": "账号已删除"}
+
+@router.post("/{name}/check-login", response_model=dict)
+async def check_account_login_status(name: str):
+    """检测某个账号的登录状态（调闲鱼 loginuser 接口）。"""
+    account_name = _validate_name(name)
+    path = _account_path(account_name)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="账号不存在")
+    import asyncio
+
+    result = await asyncio.to_thread(check_account_login, account_name, _state_dir())
+    return result

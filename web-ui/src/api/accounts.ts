@@ -36,3 +36,15 @@ export async function updateAccount(name: string, content: string): Promise<Acco
 export async function deleteAccount(name: string): Promise<{ message: string }> {
   return await http(`/api/accounts/${encodeURIComponent(name)}`, { method: 'DELETE' })
 }
+
+
+export interface AccountLoginCheckResult {
+  status: 'valid' | 'expired' | 'unknown'
+  message: string
+  checked_at: string
+  user_id?: string
+}
+
+export async function checkAccountLogin(name: string): Promise<AccountLoginCheckResult> {
+  return await http(`/api/accounts/${encodeURIComponent(name)}/check-login`, { method: 'POST' })
+}

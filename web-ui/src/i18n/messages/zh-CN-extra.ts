@@ -181,6 +181,14 @@ const zhCNExtra = {
       update: '更新',
       delete: '删除',
     },
+    loginCheck: {
+      check: '检测登录',
+      checking: '检测中...',
+      valid: '登录有效',
+      expired: '登录已失效',
+      unknown: '无法判断登录状态',
+      failed: '检测失败',
+    },
     createDialog: {
       title: '添加闲鱼账号',
       description: '粘贴通过 Chrome 插件提取的 JSON 内容。',
