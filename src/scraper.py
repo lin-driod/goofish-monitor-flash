@@ -1071,23 +1071,44 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                 ret_string = str(
                                     await safe_get(detail_json, "ret", default=[])
                                 )
-                                if "FAIL_SYS_USER_VALIDATE" in ret_string:
+                                # ---- 登录失效：立即切号（优先级最高） ----
+                                if (
+                                    "FAIL_SYS_SESSION_EXPIRED" in ret_string
+                                    or "FAIL_SYS_LOGIN" in ret_string
+                                    or "SESSION_EXPIRED" in ret_string.upper()
+                                ):
+                                    print(
+                                        f"检测到登录失效 ({ret_string[:120]})，将立即切换账号。"
+                                    )
+                                    raise LoginRequiredError(
+                                        f"detail api login expired: {ret_string[:120]}"
+                                    )
+
+                                # ---- 风控 / 限流：同一账号再试一次，两次失败才切号 ----
+                                if (
+                                    "FAIL_SYS_USER_VALIDATE" in ret_string
+                                    or "RGV587" in ret_string
+                                    or "FAIL_SYS_TRAFFIC_LIMIT" in ret_string
+                                    or "FAIL_SYS_FLOW_CONTROL" in ret_string
+                                    or "TOO_FREQUENT" in ret_string
+                                    or "FAIL_SYS_FREQUENT" in ret_string
+                                ):
                                     print(
                                         "\n==================== CRITICAL BLOCK DETECTED ===================="
                                     )
                                     print(
-                                        "检测到闲鱼反爬虫验证 (FAIL_SYS_USER_VALIDATE)，程序将终止。"
+                                        f"检测到闲鱼风控/限流 ({ret_string[:160]})。"
                                     )
                                     long_sleep_duration = random.randint(3, 60)
                                     print(
-                                        f"为避免账户风险，将执行一次长时间休眠 ({long_sleep_duration} 秒) 后再退出..."
+                                        f"为避免账户风险，将执行一次长时间休眠 ({long_sleep_duration} 秒) 后再决定..."
                                     )
                                     await asyncio.sleep(long_sleep_duration)
-                                    print("长时间休眠结束，现在将安全退出。")
+                                    print("长时间休眠结束。")
                                     print(
                                         "==================================================================="
                                     )
-                                    raise RiskControlError("FAIL_SYS_USER_VALIDATE")
+                                    raise RiskControlError(ret_string[:200])
 
                                 # 解析商品详情数据并更新 item_data
                                 item_do = await safe_get(
@@ -1206,6 +1227,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                         "----------------------------------------------------"
                                     )
 
+                        except (RiskControlError, LoginRequiredError):
+                            # 风控/登录失效异常必须冒泡到轮换循环，不能被下面的 Exception 分支吞掉
+                            raise
                         except PlaywrightTimeoutError:
                             print(f"   错误: 访问商品详情页或等待API响应超时。")
                         except Exception as e:
@@ -1255,11 +1279,16 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         return processed_item_count
 
     processed_item_count = 0
-    attempt_limit = max(
-        rotation_settings["account_retry_limit"],
-        rotation_settings["proxy_retry_limit"],
-        1,
-    )
+    # 轮换预算（按用户 2026-12-20 的新规则）：
+    #   - 登录失效  -> 立即切号，同号不再重试
+    #   - 风控/限流 -> 同一账号最多连续尝试 account_retry_limit 次（默认 2），用尽后再切号
+    wind_attempt_limit = max(1, rotation_settings["account_retry_limit"])
+    proxy_retry_limit = max(1, rotation_settings["proxy_retry_limit"])
+    if rotation_settings["account_enabled"]:
+        account_switch_limit = max(1, len(account_pool.items))
+    else:
+        account_switch_limit = 1
+    total_attempts = account_switch_limit * max(wind_attempt_limit, proxy_retry_limit)
     last_error = ""
     last_state_path: Optional[str] = None
 
@@ -1301,23 +1330,16 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         cleanup_task_images(task_config.get("task_name", "default"))
         return 0
 
-    for attempt in range(1, attempt_limit + 1):
-        if attempt == 1:
-            selected_account = _select_account()
-            selected_proxy = _select_proxy()
-        else:
-            if (
-                rotation_settings["account_enabled"]
-                and rotation_settings["account_mode"] == "on_failure"
-            ):
-                account_pool.mark_bad(selected_account, last_error)
-                selected_account = _select_account(force_new=True)
-            if (
-                rotation_settings["proxy_enabled"]
-                and rotation_settings["proxy_mode"] == "on_failure"
-            ):
-                proxy_pool.mark_bad(selected_proxy, last_error)
-                selected_proxy = _select_proxy(force_new=True)
+    # 当前账号上已经发生过的风控/限流重试次数（换号时清零）
+    wind_attempts_on_account = 0
+    account_switches = 0
+
+    for attempt in range(1, total_attempts + 1):
+        if selected_account is None:
+            selected_account = _select_account(force_new=(account_switches > 0))
+            wind_attempts_on_account = 0
+        if selected_proxy is None:
+            selected_proxy = _select_proxy(force_new=(account_switches > 0))
 
         if rotation_settings["account_enabled"] and not selected_account:
             last_error = "未找到可用的登录状态文件，无法继续执行任务。"
@@ -1336,7 +1358,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         last_state_path = state_path
         proxy_server = selected_proxy.value if selected_proxy else None
         if rotation_settings["account_enabled"]:
-            print(f"账号轮换：使用登录状态 {state_path}")
+            print(f"账号轮换：使用登录状态 {state_path}（第 {attempt}/{total_attempts} 次尝试）")
         if rotation_settings["proxy_enabled"] and proxy_server:
             print(f"IP 轮换：使用代理 {proxy_server}")
 
@@ -1348,16 +1370,68 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         except LoginRequiredError as e:
             last_error = str(e)
             print(f"检测到登录失效/重定向: {e}")
+            # 新规则：登录失效 → 立即切号，同号不再重试
+            if (
+                rotation_settings["account_enabled"]
+                and rotation_settings["account_mode"] == "on_failure"
+            ):
+                account_pool.mark_bad(selected_account, last_error)
+                selected_account = None
+                account_switches += 1
+                if account_switches >= account_switch_limit:
+                    print("已尝试所有可用账号，停止轮换。")
+                    break
+                print("登录失效，立即切换账号重试...")
+                continue
             break
         except RiskControlError as e:
             last_error = str(e)
-            print(f"检测到风控或验证触发: {e}")
-            # 风控验证通常不是简单轮换能解决的，避免无意义重试。
+            print(f"检测到风控或限流: {e}")
+            wind_attempts_on_account += 1
+            # 新规则：同一账号最多尝试 wind_attempt_limit 次（默认 2），用尽后再切号
+            if wind_attempts_on_account < wind_attempt_limit:
+                pause = random.randint(5, 15)
+                print(
+                    f"同一账号再次尝试（{wind_attempts_on_account}/{wind_attempt_limit}），先等 {pause} 秒..."
+                )
+                await asyncio.sleep(pause)
+                continue
+            if (
+                rotation_settings["account_enabled"]
+                and rotation_settings["account_mode"] == "on_failure"
+            ):
+                account_pool.mark_bad(selected_account, last_error)
+                selected_account = None
+                account_switches += 1
+                if account_switches >= account_switch_limit:
+                    print("已尝试所有可用账号，停止轮换。")
+                    break
+                print("风控重试次数已用尽，切换账号重试...")
+                if (
+                    rotation_settings["proxy_enabled"]
+                    and rotation_settings["proxy_mode"] == "on_failure"
+                ):
+                    proxy_pool.mark_bad(selected_proxy, last_error)
+                    selected_proxy = None
+                continue
             break
         except Exception as e:
             last_error = f"{type(e).__name__}: {e}"
             print(f"本次尝试失败: {last_error}")
-            if attempt < attempt_limit:
+            if attempt < total_attempts:
+                if (
+                    rotation_settings["account_enabled"]
+                    and rotation_settings["account_mode"] == "on_failure"
+                ):
+                    account_pool.mark_bad(selected_account, last_error)
+                    selected_account = None
+                    account_switches += 1
+                if (
+                    rotation_settings["proxy_enabled"]
+                    and rotation_settings["proxy_mode"] == "on_failure"
+                ):
+                    proxy_pool.mark_bad(selected_proxy, last_error)
+                    selected_proxy = None
                 print("将尝试轮换账号/IP 后重试...")
 
     if last_error:
