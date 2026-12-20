@@ -27,6 +27,37 @@ UA = (
 )
 
 
+def _persist_session_cookies(state_path: str, session: "requests.Session") -> int:
+    """把登录检测请求后 session 里（闲鱼可能续期了的）cookies 写回 state 文件。
+
+    返回写回变化的 cookie 个数；失败返回 0，不影响检测结果。
+    """
+    try:
+        fresh = []
+        for c in session.cookies:
+            item = {
+                "name": c.name,
+                "value": c.value,
+                "domain": c.domain or ".goofish.com",
+                "path": c.path or "/",
+            }
+            if c.expires is not None:
+                item["expires"] = c.expires
+            item["httpOnly"] = False
+            item["secure"] = bool(c.secure) if hasattr(c, "secure") else True
+            fresh.append(item)
+        if not fresh:
+            return 0
+        from src.services.cookie_sync_service import merge_cookies_into_state
+
+        result = merge_cookies_into_state(state_path, fresh)
+        if result and result.get("changed"):
+            return len(result["changed"])
+        return 0
+    except Exception:
+        return 0
+
+
 def check_account_login(name: str, state_dir: str = "state") -> dict:
     """返回 {status: 'valid'|'expired'|'unknown', message: str, checked_at: str}"""
     path = os.path.join(state_dir, f"{name}.json")
@@ -64,11 +95,14 @@ def check_account_login(name: str, state_dir: str = "state") -> dict:
         if "SUCCESS" in ret:
             uid = (payload.get("data") or {}).get("userId")
             if uid:
+                # 2026-12-20：登录有效时顺便把这次请求续期到的新 cookie 写回 state 文件
+                changed_n = _persist_session_cookies(path, session)
                 return {
                     "status": "valid",
                     "message": f"登录有效 (userId={uid})",
                     "user_id": str(uid),
                     "checked_at": _now(),
+                    "cookies_updated": changed_n,
                 }
             return {"status": "unknown", "message": "接口成功但无 userId", "checked_at": _now()}
         if "SESSION_EXPIRED" in ret.upper() or "SESSION" in ret.upper():

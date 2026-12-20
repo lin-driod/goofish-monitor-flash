@@ -19,6 +19,7 @@
 | 7 | `fix: 轮换设置面板的 Switch 绑定写错，保存后开关弹回` | 开关保存后不再弹回 |
 | 8 | `feat: 发布时长过滤 + 超时放宽 + 卡片链接/复制按钮等杂项打磨` | 时间窗过滤、超时放宽、移动端分享链接、复制按钮等 |
 | 9 | `fix: 413 图片过大 + 502 max_tokens 过小` | 送 AI 前压缩图片（长边 1280 / JPEG q80）；max_tokens 4000/8192 → 128K |
+| 10 | `feat: Cookie 自动续期 + 登录失效微信提醒` | 每轮任务回写 state cookies；登录失效即推 PushPlus |
 
 ---
 
@@ -159,6 +160,39 @@
 - Magpie usage 日志：`in 6062 out 648 up 2.48 MB status 200`
 **注意事项**：压缩只作用于「发给 AI 的那份」，磁盘上的原图不动；`IMAGE_COMPRESS_ENABLED=false` 可一键退回原图直传。
 
+
+---
+### 10. Cookie 自动续期 + 登录失效微信提醒
+
+**问题（2026-12-20 定性）**：
+- `state/<账号>.json` 是「导出那一刻」的静态快照——`scraper.py` 只把它读进 `storage_state`，**从不回写**。
+- 闲鱼在响应里给的 `Set-Cookie`（续期后的 `_m_h5_tk` 等）全被丢掉 → 快照永远停在导出时刻；
+  `_m_h5_tk` 本身寿命只有 ~6-9 小时，一过期就掉登录（「隔一天多就得重新导出」的根因）。
+- 另外：登录失效时没有任何推送提醒，要等自己去点「检测登录」才知道。
+
+**做法**：
+- 新增 `src/services/cookie_sync_service.py`
+  - `merge_cookies_into_state()`：把 fresh cookies 写回 state 文件的 `cookies` 数组，**其它字段（env/headers/storage/meta/page）原样保留**；写前备份 `<file>.bak.cookieSync`，原子写（tmp + `os.replace`）。
+  - 安全阀：浏览器返回的 cookie 数明显少于旧值（< 旧值的 1/2）时跳过写回，避免趁火打劫把好文件覆盖。
+  - `sync_cookies_from_context(state_file, context)`：`context.cookies()` → 写回。
+- `src/scraper.py`：`_run_scrape_attempt` 里加 `_attempt_ok` 标志，**只有这一轮正常跑完**（没抛 LoginRequiredError 等）才在 `finally` 里（`browser.close()` 之前）写回；
+  成功时打印 `[cookie写回] 已更新 state 文件: <变化的cookie名>`。
+- `src/services/account_login_check_service.py`：登录检测返回 valid 时，把 session 里续期后的 cookies 也写回
+  （返回里多一个 `cookies_updated` 字段）。
+- 新增 `src/services/login_expiry_notifier.py`：登录失效 → 走现有通知渠道（PushPlus 微信）推一条提醒；
+  **同账号同一天只推一次**（去重状态存 `logs/login_expiry_notify_state.json`）。
+  触发点两处：`POST /api/accounts/{name}/check-login` 返回 expired 时；`scraper.py` 任务循环 `except LoginRequiredError` 时。
+- `src/services/scheduler_service.py`：新增每 **60 分钟** 一次的登录状态自动巡检 job
+  （`account_login_patrol`），任一账号 expired 立即推通知（不等其它账号）。
+
+**实测（2026-12-20）**：
+- `merge_cookies_into_state`：改 `_m_h5_tk` 值 → 返回 `changed=['_m_h5_tk']`，`env/headers/storage` 全保留；再跑一次返回 `changed=[]`（幂等）。
+- `POST /api/accounts/13705033295/check-login` → valid，返回 `cookies_updated: 0`。
+- 三个账号 check-login 全 valid（13705033295 / 1550590078 / 18259042799）。
+- 服务重启后日志：`已注册账号登录状态巡检: 每 60 分钟一次`。
+
+**频率选择理由**：任务约 20 分钟一轮，巡检 60 分钟一次（≈每 3 轮一次），足够发现失效又不频繁打接口。
+`_m_h5_tk` 6-9 小时寿命 → 每轮任务回写一次就足够维持滚动续期。
 
 ## 与上游同步
 

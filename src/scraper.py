@@ -46,6 +46,7 @@ from src.utils import (
 )
 from src.rotation import RotationPool, load_state_files, parse_proxy_pool, RotationItem
 from src.failure_guard import FailureGuard
+from src.services.cookie_sync_service import sync_cookies_from_context
 from src.services.account_strategy_service import resolve_account_runtime_plan
 from src.infrastructure.persistence.storage_names import build_result_filename
 from src.services.item_analysis_dispatcher import (
@@ -704,6 +705,8 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
             """)
 
             page = await context.new_page()
+            # 2026-12-20：这一轮是否正常跑完（成功才把 cookies 写回 state 文件）
+            _attempt_ok = False
 
             try:
                 # 步骤 0 - 模拟真实用户：先访问首页（重要的反检测措施）
@@ -1277,6 +1280,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                         )
                         await random_sleep(10, 15)
 
+                # 正常走到这里 = 这一轮成功，允许 finally 里回写 cookies
+                _attempt_ok = True
+
             except PlaywrightTimeoutError as e:
                 if _is_login_url(page.url):
                     raise LoginRequiredError(
@@ -1301,6 +1307,19 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 if analysis_dispatcher is not None:
                     log_time("等待后台分析任务完成...")
                     await analysis_dispatcher.join()
+                # 2026-12-20：本轮成功才把浏览器续期后的 cookies 写回 state 文件。
+                # 失败/登录失效时不写（避免把坏状态覆盖好文件）。
+                if _attempt_ok:
+                    try:
+                        sync_result = await sync_cookies_from_context(state_file, context)
+                        if sync_result and sync_result.get("changed"):
+                            print(
+                                "   [cookie写回] 已更新 state 文件: "
+                                + ", ".join(sync_result["changed"][:6])
+                                + (" ..." if len(sync_result["changed"]) > 6 else "")
+                            )
+                    except Exception as _cookie_err:
+                        print(f"   [cookie写回] 异常（已忽略）: {_cookie_err}")
                 log_time("任务执行完毕，浏览器将在5秒后自动关闭...")
                 await asyncio.sleep(5)
                 if debug_limit:
@@ -1401,6 +1420,15 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         except LoginRequiredError as e:
             last_error = str(e)
             print(f"检测到登录失效/重定向: {e}")
+            # 2026-12-20：登录失效立刻推微信提醒（同账号同天只推一次，不刷屏）
+            try:
+                from src.services.login_expiry_notifier import notify_login_expired
+                import os as _os
+
+                _acct = _os.path.splitext(_os.path.basename(state_path or ""))[0] or "未知账号"
+                await notify_login_expired(_acct, str(e)[:200])
+            except Exception as _notify_err:
+                print(f"[登录失效通知] 发送异常（已忽略）: {_notify_err}")
             # 新规则：登录失效 → 立即切号，同号不再重试
             if (
                 rotation_settings["account_enabled"]

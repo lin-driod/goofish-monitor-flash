@@ -136,4 +136,14 @@ async def check_account_login_status(name: str):
     import asyncio
 
     result = await asyncio.to_thread(check_account_login, account_name, _state_dir())
+
+    # 2026-12-20：任一账号登录失效 → 立刻推 PushPlus 通知（不等其他账号一起）
+    if result.get("status") == "expired":
+        try:
+            from src.services.login_expiry_notifier import notify_login_expired
+
+            await notify_login_expired(account_name, result.get("message", ""))
+        except Exception as exc:  # 通知失败不影响检测接口
+            print(f"[账号{'%s' % account_name}] 登录失效通知发送失败: {exc}")
+
     return result

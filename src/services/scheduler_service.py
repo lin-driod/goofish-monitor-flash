@@ -10,6 +10,10 @@ from src.core.cron_utils import build_cron_trigger
 from src.domain.models.task import Task
 from src.services.process_service import ProcessService
 
+# 2026-12-20：账号登录状态自动巡检（每 30 分钟一次，任一账号失效即推 PushPlus）
+LOGIN_PATROL_JOB_ID = "account_login_patrol"
+LOGIN_PATROL_INTERVAL_MINUTES = 60
+
 
 class SchedulerService:
     """调度服务"""
@@ -73,7 +77,54 @@ class SchedulerService:
                 except ValueError as e:
                     print(f"  -> [警告] 任务 '{task.task_name}' 的 Cron 表达式无效: {e}")
 
+        # 2026-12-20：账号登录状态自动巡检（独立于任务 cron）
+        try:
+            from apscheduler.triggers.interval import IntervalTrigger
+
+            self.scheduler.add_job(
+                self._patrol_account_logins,
+                trigger=IntervalTrigger(minutes=LOGIN_PATROL_INTERVAL_MINUTES),
+                id=LOGIN_PATROL_JOB_ID,
+                name="Account login state patrol",
+                replace_existing=True,
+                max_instances=1,
+            )
+            print(
+                f"  -> 已注册账号登录状态巡检: 每 {LOGIN_PATROL_INTERVAL_MINUTES} 分钟一次"
+            )
+        except Exception as exc:
+            print(f"  -> [警告] 注册账号登录巡检失败: {exc}")
+
         print("定时任务加载完成")
+
+    async def _patrol_account_logins(self):
+        """每 30 分钟巡检所有账号的登录状态；发现失效立刻推 PushPlus（同账号当天只推一次）。"""
+        try:
+            import asyncio as _asyncio
+            import os as _os
+
+            from src.services.account_login_check_service import check_account_login
+            from src.services.login_expiry_notifier import notify_login_expired
+            from src.infrastructure.config.env_manager import env_manager
+
+            raw_dir = env_manager.get_value("ACCOUNT_STATE_DIR", "state") or "state"
+            state_dir = str(raw_dir).strip().strip('"').strip("'") or "state"
+            if not _os.path.isdir(state_dir):
+                return
+            for fn in sorted(_os.listdir(state_dir)):
+                if not fn.endswith(".json"):
+                    continue
+                name = fn[:-5]
+                try:
+                    result = await _asyncio.to_thread(check_account_login, name, state_dir)
+                except Exception as exc:
+                    print(f"[登录巡检] 账号 {name} 检测异常: {exc}")
+                    continue
+                if result.get("status") == "expired":
+                    print(f"[登录巡检] 账号 {name} 登录已失效 → 推通知")
+                    await notify_login_expired(name, result.get("message", ""))
+        except Exception as exc:
+            print(f"[登录巡检] 巡检异常: {exc}")
 
     async def _run_task(self, task_id: int, task_name: str):
         """执行定时任务"""
