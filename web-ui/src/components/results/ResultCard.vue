@@ -41,6 +41,12 @@ const crawlTime = props.item.爬取时间
   : t('common.unknown')
 const matchScore = ai?.value_score ?? 0
 const isHidden = computed(() => props.item._effective_hidden === true || props.item._status === 'hidden')
+const isExpired = computed(() => props.item._status === 'expired')
+const stampUid = computed(() => `xy-stamp-${props.item.商品信息.商品ID || 'x'}`)
+const toggleLabel = computed(() => {
+  if (isExpired.value) return t('results.card.restore')
+  return isHidden.value ? t('results.card.unblock') : t('results.card.block')
+})
 const isRuleHidden = computed(() => props.item._hidden_reason === 'rule')
 const canToggleBlock = computed(() => props.item._hidden_reason !== 'rule' && props.item._hidden_reason !== 'expired')
 const hiddenLabel = computed(() => {
@@ -53,7 +59,7 @@ const expanded = ref(false)
 </script>
 
 <template>
-  <Card class="group flex flex-col h-full border-none shadow-glass hover:shadow-card-hover transition-all duration-300 rounded-2xl overflow-hidden bg-white/80 backdrop-blur-sm" :class="{ 'opacity-50': isHidden }">
+  <Card class="group flex flex-col h-full border-none shadow-glass hover:shadow-card-hover transition-all duration-300 rounded-2xl overflow-hidden bg-white/80 backdrop-blur-sm" :class="{ 'opacity-50': isHidden, 'grayscale opacity-70': isExpired }">
     <!-- Image Header -->
     <div class="relative aspect-[4/3] overflow-hidden">
       <div class="absolute inset-0 bg-slate-200 animate-pulse" v-if="!imageUrl"></div>
@@ -67,6 +73,33 @@ const expanded = ref(false)
       <!-- Hidden overlay -->
       <div v-if="isHidden" class="absolute inset-0 bg-black/30 flex items-center justify-center">
         <span class="text-white/80 text-xs font-semibold uppercase tracking-wider">{{ hiddenLabel }}</span>
+      </div>
+      <!-- Sold-out stamp (expired) -->
+      <div v-if="isExpired" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <svg
+          viewBox="0 0 200 200"
+          class="w-3/5 max-w-[168px] -rotate-12 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+          role="img"
+          :aria-label="t('results.card.expired')"
+        >
+          <defs>
+            <path :id="stampUid + '-top'" d="M 28 100 A 72 72 0 0 1 172 100" />
+            <path :id="stampUid + '-bottom'" d="M 172 100 A 72 72 0 0 1 28 100" />
+          </defs>
+          <g fill="none" stroke="#ffffff" stroke-opacity="0.92">
+            <circle cx="100" cy="100" r="93" stroke-width="5" />
+            <circle cx="100" cy="100" r="84" stroke-width="1.5" />
+          </g>
+          <g fill="#ffffff" fill-opacity="0.95" font-family="Arial, Helvetica, sans-serif" font-weight="800">
+            <text font-size="17" letter-spacing="2.5">
+              <textPath :href="'#' + stampUid + '-top'" startOffset="50%" text-anchor="middle">SOLD OUT</textPath>
+            </text>
+            <text x="100" y="116" font-size="40" font-weight="900" text-anchor="middle">卖掉了</text>
+            <text font-size="17" letter-spacing="2.5">
+              <textPath :href="'#' + stampUid + '-bottom'" startOffset="50%" text-anchor="middle">SOLD OUT</textPath>
+            </text>
+          </g>
+        </svg>
       </div>
       <!-- Overlays -->
       <div class="absolute top-3 left-3 flex gap-2">
@@ -82,7 +115,8 @@ const expanded = ref(false)
           v-if="canToggleBlock"
           type="button"
           @click="emit('toggle-block', props.item)"
-          :aria-label="isHidden ? t('results.card.unblock') : t('results.card.block')"
+          :aria-label="toggleLabel"
+          :title="toggleLabel"
           class="flex rounded-full bg-white/30 p-1.5 text-white backdrop-blur-md border border-white/40 shadow-sm opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 hover:bg-white/50"
         >
           <EyeOff v-if="!isHidden" class="w-4 h-4" />

@@ -170,6 +170,14 @@ const zhCN = {
       blacklistRulesHint: '每行一个关键词，也支持逗号分隔。默认不区分大小写。需要一条同时匹配多种写法时，可用高级规则，例如：re:\\b(pm|pro[\\s-]?max)\\b',
       blacklistRulesPlaceholder: '示例：intel\npro 13\nre:\\b(pm|pro[\\s-]?max)\\b',
       confirmBlacklistSave: '保存规则',
+      checkStatus: '扫描失效',
+      scanning: '扫描中…',
+      scanningProgress: '扫描中 {checked}/{total}',
+      scanStarted: '失效扫描已开始',
+      scanFailed: '启动扫描失败',
+      scanFinished: '扫描完成：{expired} 个商品标记为失效',
+      scanAbortedRisk: '触发风控，扫描已中止',
+      scanAborted: '扫描已中止',
     },
     grid: {
       loading: '正在加载结果...',
@@ -215,6 +223,7 @@ const zhCN = {
       expired: '已过期',
       block: '屏蔽',
       unblock: '取消屏蔽',
+      restore: '还原',
     },
   },
   logs: {

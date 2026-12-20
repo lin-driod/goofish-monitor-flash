@@ -170,6 +170,14 @@ const enUS = {
       blacklistRulesHint: 'Use one keyword per line, or separate them with commas. Matching is case-insensitive by default. For one rule covering multiple forms, use an advanced rule such as: re:\\b(pm|pro[\\s-]?max)\\b',
       blacklistRulesPlaceholder: 'Example: intel\npro 13\nre:\\b(pm|pro[\\s-]?max)\\b',
       confirmBlacklistSave: 'Save Rules',
+      checkStatus: 'Scan expired',
+      scanning: 'Scanning...',
+      scanningProgress: 'Scanning {checked}/{total}',
+      scanStarted: 'Expired-item scan started',
+      scanFailed: 'Failed to start scan',
+      scanFinished: 'Scan finished: {expired} items marked expired',
+      scanAbortedRisk: 'Risk control triggered, scan aborted',
+      scanAborted: 'Scan aborted',
     },
     grid: {
       loading: 'Loading results...',
@@ -215,6 +223,7 @@ const enUS = {
       expired: 'Expired',
       block: 'Block',
       unblock: 'Unblock',
+      restore: 'Restore',
     },
   },
   logs: {

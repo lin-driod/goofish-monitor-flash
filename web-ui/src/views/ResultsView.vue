@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResults } from '@/composables/useResults'
 import ResultsFilterBar from '@/components/results/ResultsFilterBar.vue'
@@ -36,6 +36,9 @@ const {
   saveBlacklistRules,
   fileOptions,
   isFileOptionsReady,
+  isScanning,
+  scanState,
+  startStatusScan,
 } = useResults()
 
 const isDeleteDialogOpen = ref(false)
@@ -89,6 +92,30 @@ function handleExportResults() {
   exportSelectedResults()
 }
 
+async function handleCheckStatus() {
+  try {
+    await startStatusScan()
+    toast({ title: t('results.filters.scanStarted') })
+  } catch (e) {
+    toast({
+      title: t('results.filters.scanFailed'),
+      description: (e as Error).message,
+      variant: 'destructive',
+    })
+  }
+}
+watch(isScanning, (now, prev) => {
+  if (prev && !now && scanState.value) {
+    const s = scanState.value
+    if (s.aborted_reason === 'risk_control') {
+      toast({ title: t('results.filters.scanAbortedRisk'), description: s.last_error || '', variant: 'destructive' })
+    } else if (s.aborted_reason) {
+      toast({ title: t('results.filters.scanAborted'), description: s.last_error || s.aborted_reason, variant: 'destructive' })
+    } else {
+      toast({ title: t('results.filters.scanFinished', { expired: s.expired }) })
+    }
+  }
+})
 async function handleDeleteResults() {
   if (!selectedFile.value) return
   try {
@@ -149,7 +176,10 @@ async function handleSaveBlacklistRules() {
       v-model:sortBy="filters.sort_by"
       v-model:sortOrder="filters.sort_order"
       :is-loading="isLoading"
+      :is-scanning="isScanning"
+      :scan-state="scanState"
       @refresh="refreshResults"
+      @check-status="handleCheckStatus"
       @manage-blacklist="openBlacklistDialog"
       @export="handleExportResults"
       @delete="openDeleteDialog"

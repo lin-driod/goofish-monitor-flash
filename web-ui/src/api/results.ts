@@ -72,3 +72,27 @@ export async function updateItemStatus(filename: string, itemId: string, status:
     body: JSON.stringify({ status }),
   })
 }
+
+
+export interface StatusScanState {
+  running: boolean
+  filename: string | null
+  started_at: string | null
+  finished_at: string | null
+  total: number
+  checked: number
+  expired: number
+  active: number
+  errors: number
+  aborted_reason: string | null
+  last_error: string | null
+  changed_ids: string[]
+}
+
+export async function startStatusScan(filename: string): Promise<{ message: string; filename: string }> {
+  return await http(`/api/results/${filename}/check-status`, { method: 'POST' })
+}
+
+export async function getStatusScan(filename: string): Promise<StatusScanState> {
+  return await http(`/api/results/${filename}/check-status`)
+}

@@ -11,6 +11,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
+import type { StatusScanState } from '@/api/results'
 
 interface FileOption {
   value: string
@@ -29,6 +30,8 @@ interface Props {
   sortOrder: 'asc' | 'desc'
   isLoading: boolean
   isReady: boolean
+  isScanning: boolean
+  scanState?: StatusScanState | null
 }
 
 const props = defineProps<Props>()
@@ -62,6 +65,12 @@ const labelClass = computed(() => {
 })
 
 const isSelectDisabled = computed(() => !props.isReady || options.value.length === 0)
+const scanButtonLabel = computed(() => {
+  if (!props.isScanning) return t('results.filters.checkStatus')
+  const state = props.scanState
+  if (!state) return t('results.filters.scanning')
+  return t('results.filters.scanningProgress', { checked: state.checked, total: state.total })
+})
 
 const emit = defineEmits<{
   (e: 'update:selectedFile', value: string): void
@@ -74,6 +83,7 @@ const emit = defineEmits<{
   (e: 'export'): void
   (e: 'delete'): void
   (e: 'manage-blacklist'): void
+  (e: 'checkStatus'): void
 }>()
 
 function handleToggleAiRecommended(value: boolean) {
@@ -179,6 +189,13 @@ function handleToggleKeywordRecommended(value: boolean) {
       </div>
 
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:justify-end">
+        <Button
+          variant="outline"
+          @click="emit('checkStatus')"
+          :disabled="props.isLoading || !props.selectedFile || props.isScanning"
+        >
+          {{ scanButtonLabel }}
+        </Button>
         <Button @click="emit('refresh')" :disabled="props.isLoading">
           {{ t('common.refresh') }}
         </Button>

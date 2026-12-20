@@ -94,7 +94,8 @@ def _decorate_record_visibility(record: dict, status: str | None, blacklist_keyw
     matched_keywords = match_blacklist_keywords(record, blacklist_keywords)
     hidden_reason = None
     if status == "expired":
-        hidden_reason = "expired"
+        # 失效商品不算被屏蔽：仍显示（灰卡+贴纸+沉底），由前端 _status 决定样式
+        hidden_reason = None
     elif status and status != "active":
         hidden_reason = "manual"
     elif matched_keywords:
@@ -104,6 +105,7 @@ def _decorate_record_visibility(record: dict, status: str | None, blacklist_keyw
     record["_matched_blacklist_keywords"] = matched_keywords
     record["_hidden_reason"] = hidden_reason
     record["_effective_hidden"] = hidden_reason is not None
+    record["_expired"] = status == "expired"
     return record
 
 
@@ -468,6 +470,8 @@ def load_visible_result_item_ids(filename: str) -> set[str]:
         )
     item_ids: set[str] = set()
     for record in visible_records:
+        if record.get("_status") == "expired":
+            continue
         product = record.get("商品信息", {}) or {}
         item_id = str(product.get("商品ID") or "").strip()
         if item_id:

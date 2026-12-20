@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { ResultInsights, ResultItem } from '@/types/result.d.ts'
 import * as resultsApi from '@/api/results'
-import type { GetResultContentParams } from '@/api/results'
+import type { GetResultContentParams, StatusScanState } from '@/api/results'
 import { useWebSocket } from '@/composables/useWebSocket'
 import * as tasksApi from '@/api/tasks'
 
@@ -24,6 +24,9 @@ export function useResults() {
   const hasFetchedFiles = ref(false)
   const hasFetchedTasks = ref(false)
   const isSavingBlacklist = ref(false)
+  const isScanning = ref(false)
+  const scanState = ref<StatusScanState | null>(null)
+  let scanPollTimer: ReturnType<typeof setInterval> | null = null
   const readyDelayMs = 200
   let readyTimer: ReturnType<typeof setTimeout> | null = null
   
@@ -224,7 +227,7 @@ export function useResults() {
     if (!selectedFile.value) return
     const itemId = item.商品信息?.商品ID
     if (!itemId) return
-    const newStatus = item._status === 'hidden' ? 'active' : 'hidden'
+    const newStatus = item._status === 'active' ? 'hidden' : 'active'
     try {
       await resultsApi.updateItemStatus(selectedFile.value, itemId, newStatus)
       await fetchResults()
@@ -250,6 +253,44 @@ export function useResults() {
     }
   }
 
+  function stopScanPolling() {
+    if (scanPollTimer) {
+      clearInterval(scanPollTimer)
+      scanPollTimer = null
+    }
+  }
+  async function pollScanState(filename: string) {
+    try {
+      const st = await resultsApi.getStatusScan(filename)
+      scanState.value = st
+      if (!st.running) {
+        stopScanPolling()
+        isScanning.value = false
+        await fetchResults()
+        await fetchInsights()
+      }
+    } catch (e) {
+      stopScanPolling()
+      isScanning.value = false
+      if (e instanceof Error) error.value = e
+    }
+  }
+  async function startStatusScan() {
+    if (!selectedFile.value || isScanning.value) return
+    const target = selectedFile.value
+    isScanning.value = true
+    scanState.value = null
+    try {
+      await resultsApi.startStatusScan(target)
+      scanPollTimer = setInterval(() => { void pollScanState(target) }, 1000)
+      await pollScanState(target)
+    } catch (e) {
+      stopScanPolling()
+      isScanning.value = false
+      if (e instanceof Error) error.value = e
+      throw e
+    }
+  }
   // Watchers
   watch(filters, (val) => {
     localStorage.setItem(STORAGE_KEY_FILTERS, JSON.stringify(val))
@@ -292,6 +333,20 @@ export function useResults() {
     fetchFiles()
     fetchTaskNameMap()
   })
+  // 页面刷新后若已有扫描在跑，恢复进度轮询
+  watch(selectedFile, async (file) => {
+    if (!file || isScanning.value) return
+    try {
+      const st = await resultsApi.getStatusScan(file)
+      if (st && st.running) {
+        isScanning.value = true
+        scanState.value = st
+        scanPollTimer = setInterval(() => { void pollScanState(file) }, 1000)
+      }
+    } catch {
+      /* 首次加载时 backend 可能还没就绪，忽略 */
+    }
+  }, { immediate: true })
 
   return {
     files,
@@ -312,5 +367,8 @@ export function useResults() {
     saveBlacklistRules,
     fileOptions,
     isFileOptionsReady,
+    isScanning,
+    scanState,
+    startStatusScan,
   }
 }

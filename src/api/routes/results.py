@@ -1,7 +1,8 @@
 """
 结果文件管理路由
 """
-from fastapi import APIRouter, HTTPException, Query
+import asyncio
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from fastapi.responses import Response
 from enum import Enum
 
@@ -9,6 +10,12 @@ from pydantic import BaseModel
 from urllib.parse import quote
 
 from src.services.price_history_service import build_price_history_insights
+from src.services.item_status_scan_service import (
+    begin_scan,
+    get_scan_state,
+    is_scan_running,
+    run_status_scan,
+)
 from src.services.result_export_service import build_results_csv
 from src.services.result_file_service import (
     enrich_records_with_price_insight,
@@ -222,3 +229,39 @@ async def put_result_blacklist_rules(filename: str, body: BlacklistRulesRequest)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"message": "黑名单规则已更新", "keywords": keywords}
+
+
+@router.post("/{filename}/check-status")
+async def start_check_item_status(filename: str, background_tasks: BackgroundTasks):
+    """手动触发一次失效扫描（异步后台执行）。
+
+    逐个调用详情接口判断 itemStatus：0=在线，1=卖掉了，其他=失效。
+    判定失效的商品 status 会置为 expired（卡片变灰、沉底）。
+    """
+    try:
+        validate_result_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not await result_file_exists(filename):
+        raise HTTPException(status_code=404, detail="结果文件未找到")
+    if is_scan_running():
+        state = get_scan_state()
+        raise HTTPException(
+            status_code=409,
+            detail=f"已有扫描在进行中：{state.get('filename')}",
+        )
+    begin_scan(filename)
+    background_tasks.add_task(run_status_scan, filename)
+    return {"message": "失效扫描已启动", "filename": filename}
+
+
+@router.get("/{filename}/check-status")
+async def get_check_item_status(filename: str):
+    """读取当前失效扫描的进度/结果。"""
+    try:
+        validate_result_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    state = get_scan_state()
+    return state
+
