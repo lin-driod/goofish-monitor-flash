@@ -18,6 +18,7 @@
 | 6 | `feat: 推送消息超链接化 + 标注推荐指数` | 推送里链接显示「点击跳转」，价格旁标推荐指数 |
 | 7 | `fix: 轮换设置面板的 Switch 绑定写错，保存后开关弹回` | 开关保存后不再弹回 |
 | 8 | `feat: 发布时长过滤 + 超时放宽 + 卡片链接/复制按钮等杂项打磨` | 时间窗过滤、超时放宽、移动端分享链接、复制按钮等 |
+| 9 | `fix: 413 图片过大 + 502 max_tokens 过小` | 送 AI 前压缩图片（长边 1280 / JPEG q80）；max_tokens 4000/8192 → 128K |
 
 ---
 
@@ -138,6 +139,26 @@
 - **i18n** 中英文文案
 
 ---
+
+---
+### 9. 413 图片过大 + 502 max_tokens 过小
+**问题（2026-12-20 日志取证）**：
+- **413**：某商品带 8 张图（原图 5760x4320），base64 后请求体 28.9MB / 57.7MB，被上游 SenseNova / 商汤小浣熊网关拒（`inference request payload too large`）。同一商品 13:10、16:14 两轮各 413 四次，AI 分析直接落 `is_recommended=0`。
+- **502**：上游返回空回复，报 `the whole output spent on reasoning (the request's limit was 4000/8192 tokens: raise max_tokens ...)`。代码里写死 `ai_handler.py` 4000、`prompt_utils.py` 8192，思考模型 reasoning 吃光额度 → 空回复。
+
+**做法**：
+- 新增 `src/services/image_compress.py`：`encode_image_file()` 读图 → 长边缩到 1280 → JPEG q80 → base64；Pillow 缺失 / 压缩失败 / 压完反而更大 时回退原图直传。
+  - `.env` 可调：`IMAGE_COMPRESS_ENABLED`（默认 true）、`IMAGE_COMPRESS_MAX_SIDE`（1280）、`IMAGE_COMPRESS_QUALITY`（80）
+  - 小图（<250KB）不压，避免越压越大
+- `src/ai_handler.py` `encode_image_to_base64()` 与 `src/infrastructure/external/ai_client.py` `AIClient.encode_image()` 都改走压缩
+- `src/ai_handler.py` `get_ai_analysis` 加一行日志：`图片已压缩就绪: N 张, base64 共 xxx KB`
+- **max_tokens**：`ai_handler.py` 商品分析 4000 → `MAX_ANALYSIS_OUTPUT_TOKENS`（默认 131072，可用 `.env` `AI_ANALYSIS_MAX_OUTPUT_TOKENS` 覆盖）；`ai_client.py` `_call_ai` 默认 4000 → 131072；`prompt_utils.py` `CRITERIA_MAX_OUTPUT_TOKENS` 8192 → 131072
+**实测（2026-12-20）**：
+- 同款 8 张图：原合计 28.9MB → 压后合计 1.9MB（base64 2.48MB），体积降 93%
+- 压后 8 张图直接打 Magpie：**200 OK**，模型正确回答「一件 Lululemon Scuba 杂色骨白半拉链卫衣的实拍及订单图」，证明清晰度够用
+- Magpie usage 日志：`in 6062 out 648 up 2.48 MB status 200`
+**注意事项**：压缩只作用于「发给 AI 的那份」，磁盘上的原图不动；`IMAGE_COMPRESS_ENABLED=false` 可一键退回原图直传。
+
 
 ## 与上游同步
 

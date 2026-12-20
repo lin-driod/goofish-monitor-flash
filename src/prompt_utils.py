@@ -36,7 +36,8 @@ META_PROMPT_TEMPLATE = """
 
 ProgressCallback = Callable[[str, str], Awaitable[None]]
 # 参考标准大约一千多 token。思考模型还会先输出推理，800 会把正文截掉。
-CRITERIA_MAX_OUTPUT_TOKENS = 8192
+# 2026-12-20: 8192 仍会被长思考吃光 -> 空回复 502，按用户要求拉到 128K。
+CRITERIA_MAX_OUTPUT_TOKENS = 131072
 _THINK_BLOCK_RE = re.compile(
     r"<(?:think|thinking)>.*?</(?:think|thinking)>",
     re.IGNORECASE | re.DOTALL,

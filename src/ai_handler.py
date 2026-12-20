@@ -62,6 +62,12 @@ DEFAULT_IMAGE_DOWNLOAD_CONCURRENCY = max(
     _positive_int(os.getenv("IMAGE_DOWNLOAD_CONCURRENCY", "3"), 3),
 )
 
+# 商品分析的 max_tokens。原 4000 会被思考模型的 reasoning 吃光 -> 空回复 502；
+# 2026-12-20 用户拍板调到 128K（模型上限 393216）。
+MAX_ANALYSIS_OUTPUT_TOKENS = _positive_int(
+    os.getenv("AI_ANALYSIS_MAX_OUTPUT_TOKENS", "131072"), 131072
+)
+
 
 def safe_print(text):
     """安全的打印函数，处理编码错误"""
@@ -226,10 +232,15 @@ def cleanup_ai_logs(logs_dir: str, keep_days: int = 1) -> None:
 
 
 def encode_image_to_base64(image_path):
-    """将本地图片文件编码为 Base64 字符串。"""
+    """将本地图片文件编码为 Base64 字符串（发送 AI 前会先压缩，防请求体过大 413）。"""
     if not image_path or not os.path.exists(image_path):
         return None
     try:
+        from src.services.image_compress import encode_image_file
+
+        encoded = encode_image_file(image_path)
+        if encoded:
+            return encoded
         with open(image_path, "rb") as image_file:
             return base64.b64encode(image_file.read()).decode('utf-8')
     except Exception as e:
@@ -328,6 +339,11 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
             base64_image = encode_image_to_base64(path)
             if base64_image:
                 image_data_urls.append(f"data:image/jpeg;base64,{base64_image}")
+        if image_data_urls:
+            total_kb = sum(len(url) for url in image_data_urls) / 1024
+            safe_print(
+                f"   [AI分析] 图片已压缩就绪: {len(image_data_urls)} 张, base64 共 {total_kb:.0f} KB"
+            )
 
     combined_text_prompt = build_analysis_text_prompt(
         product_details_json,
@@ -385,7 +401,7 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
                 model=MODEL_NAME,
                 messages=messages,
                 temperature=current_temperature,
-                max_output_tokens=4000,
+                max_output_tokens=MAX_ANALYSIS_OUTPUT_TOKENS,
                 enable_json_output=use_response_format,
             )
             if not use_temperature:

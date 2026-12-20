@@ -138,10 +138,15 @@ class AIClient:
 
     @staticmethod
     def encode_image(image_path: str) -> Optional[str]:
-        """将图片编码为 Base64"""
+        """将图片编码为 Base64（发送 AI 前先压缩，防请求体过大 413）"""
         if not image_path or not os.path.exists(image_path):
             return None
         try:
+            from src.services.image_compress import encode_image_file
+
+            encoded = encode_image_file(image_path)
+            if encoded:
+                return encoded
             with open(image_path, "rb") as f:
                 return base64.b64encode(f.read()).decode('utf-8')
         except Exception as e:
@@ -199,7 +204,7 @@ class AIClient:
         messages: List[Dict],
         *,
         temperature: float = 0.1,
-        max_output_tokens: int = 4000,
+        max_output_tokens: int = 131072,
         enable_json_output: Optional[bool] = None,
     ) -> str:
         """调用 AI API"""
