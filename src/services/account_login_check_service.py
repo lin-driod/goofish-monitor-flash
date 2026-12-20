@@ -43,8 +43,9 @@ def _persist_session_cookies(state_path: str, session: "requests.Session") -> in
             }
             if c.expires is not None:
                 item["expires"] = c.expires
-            item["httpOnly"] = False
-            item["secure"] = bool(c.secure) if hasattr(c, "secure") else True
+            # 不伪造 httpOnly / sameSite：merge 时会按 cookie 名从旧 state 继承
+            if hasattr(c, "secure"):
+                item["secure"] = bool(c.secure)
             fresh.append(item)
         if not fresh:
             return 0

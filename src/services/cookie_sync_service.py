@@ -70,22 +70,30 @@ def merge_cookies_into_state(
             return {"changed": [], "total": len(new_map)}
 
         # 合并：以浏览器当前 cookies 为准（Playwright storage_state 格式）
+        # 注意：登录检测走 requests.Session，它只带 name/value/domain/path，
+        # expires / httpOnly / sameSite 会丢 —— 这里按 name 用旧 cookie 补回这些属性。
+        old_by_name = {
+            str(c.get("name")): c for c in old_cookies if c.get("name")
+        }
         merged = []
         for c in fresh_cookies:
+            prev = old_by_name.get(str(c.get("name"))) or {}
             item = {
                 "name": c.get("name"),
                 "value": c.get("value"),
-                "domain": c.get("domain", ".goofish.com"),
-                "path": c.get("path", "/"),
+                "domain": c.get("domain") or prev.get("domain", ".goofish.com"),
+                "path": c.get("path") or prev.get("path", "/"),
             }
-            if c.get("expires") is not None:
-                item["expires"] = c.get("expires")
-            if "httpOnly" in c:
-                item["httpOnly"] = c.get("httpOnly")
-            if "secure" in c:
-                item["secure"] = c.get("secure")
-            if "sameSite" in c:
-                item["sameSite"] = c.get("sameSite")
+            exp = c.get("expires")
+            if exp is None:
+                exp = prev.get("expires")
+            if exp is not None and exp != -1:
+                item["expires"] = exp
+            for flag in ("httpOnly", "secure", "sameSite"):
+                if flag in c and c.get(flag) is not None:
+                    item[flag] = c.get(flag)
+                elif flag in prev:
+                    item[flag] = prev.get(flag)
             merged.append(item)
 
         state["cookies"] = merged
