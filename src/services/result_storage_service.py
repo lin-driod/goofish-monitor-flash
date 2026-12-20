@@ -473,3 +473,71 @@ def load_visible_result_item_ids(filename: str) -> set[str]:
         if item_id:
             item_ids.add(item_id)
     return item_ids
+
+async def refresh_result_item_price(
+    keyword: str,
+    link_unique_key: str,
+    price_display: str,
+) -> tuple[bool, str | None, str | None]:
+    """已存在商品的价格刷新（A 方案）。
+
+    返回 (是否找到记录, 旧价, 新价)。
+    """
+    return await asyncio.to_thread(
+        _refresh_result_item_price_sync, keyword, link_unique_key, price_display
+    )
+
+
+def _refresh_result_item_price_sync(
+    keyword: str,
+    link_unique_key: str,
+    price_display: str,
+) -> tuple[bool, str | None, str | None]:
+    bootstrap_sqlite_storage()
+    new_price = parse_price_value(price_display)
+    if new_price is None:
+        return (False, None, None)
+    filename = build_result_filename(keyword)
+    with sqlite_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, price, price_display, raw_json
+            FROM result_items
+            WHERE result_filename = ? AND link_unique_key = ?
+            LIMIT 1
+            """,
+            (filename, link_unique_key),
+        ).fetchone()
+        if row is None:
+            return (False, None, None)
+        old_price = row["price"]
+        old_display = row["price_display"]
+        if old_price is not None and abs(float(old_price) - float(new_price)) < 0.01 and old_display == price_display:
+            return (True, old_display, price_display)
+        try:
+            record = json.loads(row["raw_json"])
+        except (TypeError, json.JSONDecodeError):
+            record = {}
+        info = record.get("商品信息") or {}
+        info["当前售价"] = price_display
+        record["商品信息"] = info
+        # 价格参考里如果有该商品的价格位置，也同步填一下当前价
+        price_insight = record.get("price_insight")
+        if isinstance(price_insight, dict):
+            price_insight["current_price"] = new_price
+            record["price_insight"] = price_insight
+        conn.execute(
+            """
+            UPDATE result_items
+            SET price = ?, price_display = ?, raw_json = ?
+            WHERE id = ?
+            """,
+            (
+                new_price,
+                price_display,
+                json.dumps(record, ensure_ascii=False),
+                row["id"],
+            ),
+        )
+        conn.commit()
+    return (True, old_display, price_display)

@@ -57,7 +57,10 @@ from src.services.price_history_service import (
     load_price_snapshots,
     record_market_snapshots,
 )
-from src.services.result_storage_service import load_processed_link_keys
+from src.services.result_storage_service import (
+    load_processed_link_keys,
+    refresh_result_item_price,
+)
 from src.services.seller_profile_cache import SellerProfileCache
 from src.services.search_pagination import (
     advance_search_page,
@@ -1023,9 +1026,25 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
 
                         unique_key = get_link_unique_key(item_data["商品链接"])
                         if unique_key in processed_links:
-                            log_time(
-                                f"[页内进度 {i}/{total_items_on_page}] 商品 '{item_data['商品标题'][:20]}...' 已存在，跳过。"
-                            )
+                            # A 方案：已存在商品也对比一下本轮列表价，变了就刷新展示价格
+                            try:
+                                _hit, _old_display, _new_display = await refresh_result_item_price(
+                                    keyword, unique_key, str(item_data.get("当前售价") or "")
+                                )
+                                if _hit and _old_display != _new_display:
+                                    log_time(
+                                        f"[页内进度 {i}/{total_items_on_page}] 商品 '{item_data['商品标题'][:20]}...' 已存在，"
+                                        f"价格变化 {_old_display} -> {_new_display}，已刷新。"
+                                    )
+                                else:
+                                    log_time(
+                                        f"[页内进度 {i}/{total_items_on_page}] 商品 '{item_data['商品标题'][:20]}...' 已存在，跳过。"
+                                    )
+                            except Exception as _e:
+                                log_time(
+                                    f"[页内进度 {i}/{total_items_on_page}] 商品 '{item_data['商品标题'][:20]}...' 已存在，"
+                                    f"价格刷新失败: {_e}"
+                                )
                             continue
 
                         log_time(
