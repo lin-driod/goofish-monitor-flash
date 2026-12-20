@@ -61,6 +61,10 @@ from src.services.result_storage_service import (
     load_processed_link_keys,
     refresh_result_item_price,
 )
+from src.services.publish_time_filter import (
+    filter_and_sort_by_publish_time,
+    resolve_page_click_option,
+)
 from src.services.seller_profile_cache import SellerProfileCache
 from src.services.search_pagination import (
     advance_search_page,
@@ -95,6 +99,10 @@ def _resolve_browser_channel() -> str:
     override = (os.getenv("BROWSER_CHANNEL") or "").strip().lower()
     if override in ("chromium", "chrome", "msedge"):
         return override
+    # headless-shell：不指定 channel，改用 Playwright 自带的轻量 headless shell
+    # （完整 Chromium 的新无头模式在低配机器上启动/建页极慢）
+    if override in ("headless-shell", "headless_shell", "shell"):
+        return ""
     if RUNNING_IN_DOCKER:
         if LOGIN_IS_EDGE and not EDGE_DOCKER_WARNING_PRINTED:
             print(
@@ -464,7 +472,7 @@ async def scrape_user_profile(context, user_id: str) -> dict:
         await page.goto(
             f"https://www.goofish.com/personal?userId={user_id}",
             wait_until="domcontentloaded",
-            timeout=20000,
+            timeout=200000,
         )
         head_data = await asyncio.wait_for(head_api_future, timeout=15)
         profile_data = await parse_user_head_data(head_data)
@@ -485,7 +493,7 @@ async def scrape_user_profile(context, user_id: str) -> dict:
         print("      [采集阶段] 开始采集该用户的评价列表...")
         rating_tab_locator = page.locator("//div[text()='信用及评价']/ancestor::li")
         if await rating_tab_locator.count() > 0:
-            await rating_tab_locator.click()
+            await rating_tab_locator.click(timeout=200000)
             await random_sleep(3, 5)  # 等待第一页评价API完成
 
             while not stop_rating_scrolling.is_set():
@@ -626,7 +634,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
             if proxy_server:
                 launch_kwargs["proxy"] = {"server": proxy_server}
 
-            launch_kwargs["channel"] = _resolve_browser_channel()
+            resolved_channel = _resolve_browser_channel()
+            if resolved_channel:
+                launch_kwargs["channel"] = resolved_channel
 
             browser = await p.chromium.launch(**launch_kwargs)
 
@@ -701,7 +711,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 await page.goto(
                     "https://www.goofish.com/",
                     wait_until="domcontentloaded",
-                    timeout=30000,
+                    timeout=200000,
                 )
                 log_time("[反爬] 在首页停留，模拟浏览...")
                 await random_sleep(1, 2)
@@ -718,10 +728,10 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
 
                 # 先监听搜索接口响应，再执行导航，避免错过首次请求
                 async with page.expect_response(
-                    is_search_results_response, timeout=30000
+                    is_search_results_response, timeout=200000
                 ) as initial_response_info:
                     await page.goto(
-                        search_url, wait_until="domcontentloaded", timeout=60000
+                        search_url, wait_until="domcontentloaded", timeout=200000
                     )
                 if _is_login_url(page.url):
                     raise LoginRequiredError(
@@ -733,7 +743,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
 
                 # 等待页面加载出关键筛选元素，以确认已成功进入搜索结果页
                 try:
-                    await page.wait_for_selector("text=新发布", timeout=15000)
+                    await page.wait_for_selector("text=新发布", timeout=200000)
                 except PlaywrightTimeoutError as e:
                     if _is_login_url(page.url):
                         raise LoginRequiredError(
@@ -803,28 +813,29 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 final_response = None
                 log_time("步骤 2 - 应用筛选条件...")
                 if new_publish_option:
+                    page_publish_option = resolve_page_click_option(new_publish_option)
                     try:
-                        await page.click("text=新发布")
+                        await page.click("text=新发布", timeout=200000)
                         await random_sleep(1, 2)  # 原来是 (1.5, 2.5)
                         async with page.expect_response(
-                            is_search_results_response, timeout=20000
+                            is_search_results_response, timeout=200000
                         ) as response_info:
-                            await page.click(f"text={new_publish_option}")
+                            await page.click(f"text={page_publish_option}", timeout=200000)
                             # --- 修改: 增加排序后的等待时间 ---
                             await random_sleep(2, 4)  # 原来是 (3, 5)
                         final_response = await response_info.value
                     except PlaywrightTimeoutError:
                         log_time(
-                            f"新发布筛选 '{new_publish_option}' 请求超时，继续执行。"
+                            f"新发布筛选 '{page_publish_option}'（任务配置：{new_publish_option}）请求超时，继续执行。"
                         )
                     except Exception as e:
                         print(f"LOG: 应用新发布筛选失败: {e}")
 
                 if personal_only:
                     async with page.expect_response(
-                        is_search_results_response, timeout=20000
+                        is_search_results_response, timeout=200000
                     ) as response_info:
-                        await page.click("text=个人闲置")
+                        await page.click("text=个人闲置", timeout=200000)
                         # --- 修改: 将固定等待改为随机等待，并加长 ---
                         await random_sleep(2, 4)  # 原来是 asyncio.sleep(5)
                     final_response = await response_info.value
@@ -832,9 +843,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 if free_shipping:
                     try:
                         async with page.expect_response(
-                            is_search_results_response, timeout=20000
+                            is_search_results_response, timeout=200000
                         ) as response_info:
-                            await page.click("text=包邮")
+                            await page.click("text=包邮", timeout=200000)
                             await random_sleep(2, 4)
                         final_response = await response_info.value
                     except PlaywrightTimeoutError:
@@ -846,7 +857,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     try:
                         area_trigger = page.get_by_text("区域", exact=True)
                         if await area_trigger.count():
-                            await area_trigger.first.click()
+                            await area_trigger.first.click(timeout=200000)
                             await random_sleep(1.5, 2)
                             popover_candidates = page.locator("div.ant-popover")
                             popover = popover_candidates.filter(
@@ -889,7 +900,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                     REGION_OPTION_SELECTOR
                                 ).get_by_text(text_value, exact=True).first
                                 if await option.count():
-                                    await option.click()
+                                    await option.click(timeout=200000)
                                     await random_sleep(1.5, 2)
                                     try:
                                         await option.wait_for(
@@ -926,9 +937,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                 try:
                                     async with page.expect_response(
                                         is_search_results_response,
-                                        timeout=20000,
+                                        timeout=200000,
                                     ) as response_info:
-                                        await search_btn.click()
+                                        await search_btn.click(timeout=200000)
                                         await random_sleep(2, 3)
                                     final_response = await response_info.value
                                 except PlaywrightTimeoutError:
@@ -951,7 +962,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     if await price_container.is_visible():
                         if min_price:
                             await price_container.get_by_placeholder("¥").first.fill(
-                                min_price
+                                min_price, timeout=200000
                             )
                             # --- 修改: 将固定等待改为随机等待 ---
                             await random_sleep(1, 2.5)  # 原来是 asyncio.sleep(5)
@@ -959,13 +970,13 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                             await (
                                 price_container.get_by_placeholder("¥")
                                 .nth(1)
-                                .fill(max_price)
+                                .fill(max_price, timeout=200000)
                             )
                             # --- 修改: 将固定等待改为随机等待 ---
                             await random_sleep(1, 2.5)  # 原来是 asyncio.sleep(5)
 
                         async with page.expect_response(
-                            is_search_results_response, timeout=20000
+                            is_search_results_response, timeout=200000
                         ) as response_info:
                             await page.keyboard.press("Tab")
                             # --- 修改: 增加确认价格后的等待时间 ---
@@ -1004,11 +1015,31 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     )
                     if not basic_items:
                         break
+                    _market_items = list(basic_items)  # 市场样本保持全量，不受时间过滤影响
+                    _pre_filter_count = len(basic_items)
+                    basic_items, _dropped_old, _dropped_unknown = (
+                        filter_and_sort_by_publish_time(
+                            basic_items, new_publish_option
+                        )
+                    )
+                    if _dropped_old or _dropped_unknown:
+                        log_time(
+                            f"[新发布时间过滤] 本页 {_pre_filter_count} 条 -> "
+                            f"保留 {len(basic_items)} 条"
+                            f"（超窗丢弃 {_dropped_old} 条，"
+                            f"时间未知丢弃 {_dropped_unknown} 条，"
+                            f"窗口配置：{new_publish_option or '不过滤'}）"
+                        )
+                    if not basic_items:
+                        log_time(
+                            f"第 {page_num} 页按发布时间过滤后无符合条件商品，跳过本页。"
+                        )
+                        continue
                     historical_snapshots.extend(
                         record_market_snapshots(
                             keyword=keyword,
                             task_name=task_config.get("task_name", "Untitled Task"),
-                            items=basic_items,
+                            items=_market_items,
                             run_id=history_run_id,
                             snapshot_time=datetime.now().isoformat(),
                             seen_item_ids=history_seen_item_ids,
@@ -1056,12 +1087,12 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                         detail_page = await context.new_page()
                         try:
                             async with detail_page.expect_response(
-                                lambda r: DETAIL_API_URL_PATTERN in r.url, timeout=25000
+                                lambda r: DETAIL_API_URL_PATTERN in r.url, timeout=200000
                             ) as detail_info:
                                 await detail_page.goto(
                                     item_data["商品链接"],
                                     wait_until="domcontentloaded",
-                                    timeout=25000,
+                                    timeout=200000,
                                 )
 
                             detail_response = await detail_info.value
@@ -1175,7 +1206,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                 price_reference = build_market_reference(
                                     keyword=keyword,
                                     item=item_data,
-                                    current_market_items=basic_items,
+                                    current_market_items=_market_items,
                                     historical_snapshots=historical_snapshots,
                                 )
                                 final_record["价格参考"] = price_reference

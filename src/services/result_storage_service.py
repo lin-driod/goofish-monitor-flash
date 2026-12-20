@@ -545,3 +545,4 @@ def _refresh_result_item_price_sync(
         )
         conn.commit()
     return (True, old_display, price_display)
+

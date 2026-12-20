@@ -218,6 +218,8 @@ const zhCN = {
       historicalLow: '历史低位',
       anonymous: '匿名',
       detail: '详情',
+      copyLink: '复制链接',
+      linkCopied: '已复制',
       hidden: '已屏蔽',
       blacklisted: '规则屏蔽',
       expired: '已过期',

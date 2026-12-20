@@ -218,6 +218,8 @@ const enUS = {
       historicalLow: 'Historical Low',
       anonymous: 'Anonymous',
       detail: 'Open',
+      copyLink: 'Copy link',
+      linkCopied: 'Copied',
       hidden: 'Hidden',
       blacklisted: 'Rule Hidden',
       expired: 'Expired',

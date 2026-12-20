@@ -10,7 +10,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import Badge from '@/components/ui/badge/Badge.vue'
-import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye } from 'lucide-vue-next'
+import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CalendarClock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye, Copy, Check } from 'lucide-vue-next'
 import { formatDateTime } from '@/i18n'
 
 interface Props {
@@ -22,6 +22,51 @@ const emit = defineEmits<{
   (e: 'toggle-block', item: ResultItem): void
 }>()
 const { t } = useI18n()
+
+// —— 手机端打开闲鱼分享链接（可唤起 App），电脑端保持原详情链接 ——
+const MOBILE_UA_RE = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i
+const isMobileDevice = () => MOBILE_UA_RE.test(navigator.userAgent || '')
+
+// 与后端 src/utils.py 的 convert_goofish_link 保持同一格式
+const buildShareLink = (url: string): string => {
+  const m = /item\?id=(\d+)/.exec(url || '')
+  if (!m) return url || ''
+  const bfp = encodeURIComponent('{"id":' + m[1] + '}')
+  return 'https://pages.goofish.com/sharexy?loadingVisible=false&bft=item&bfs=idlepc.item&spm=a21ybx.item.0.0&bfp=' + bfp
+}
+const shareLink = computed(() => buildShareLink(info.商品链接))
+const detailLink = computed(() => (isMobileDevice() ? shareLink.value : info.商品链接))
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+const copyLink = async () => {
+  const text = shareLink.value
+  if (!text) return
+  let ok = false
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    }
+  } catch (e) { ok = false }
+  if (!ok) {
+    // http 站点不是安全上下文，navigator.clipboard 不可用，老办法兜底
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+    } catch (e) { ok = false }
+  }
+  if (ok) {
+    copied.value = true
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => { copied.value = false }, 1600)
+  }
+}
 
 const info = props.item.商品信息
 const seller = props.item.卖家信息
@@ -38,6 +83,9 @@ const recommendationStatus = computed(() => {
 const imageUrl = info.商品图片列表?.[0] || info.商品主图链接 || ''
 const crawlTime = props.item.爬取时间
   ? formatDateTime(props.item.爬取时间, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  : t('common.unknown')
+const publishTime = info.发布时间
+  ? formatDateTime(info.发布时间, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
   : t('common.unknown')
 const matchScore = ai?.value_score ?? 0
 const isHidden = computed(() => props.item._effective_hidden === true || props.item._status === 'hidden')
@@ -123,7 +171,7 @@ const expanded = ref(false)
           <Eye v-else class="w-4 h-4" />
         </button>
          <a
-           :href="info.商品链接"
+           :href="detailLink"
            target="_blank"
            rel="noopener noreferrer"
            :aria-label="t('results.card.detail')"
@@ -137,7 +185,7 @@ const expanded = ref(false)
     <CardHeader class="p-4 pb-2">
       <div class="flex justify-between items-start gap-3">
         <CardTitle class="text-base font-semibold text-slate-800 line-clamp-2 leading-snug flex-grow h-10">
-          <a :href="info.商品链接" target="_blank" rel="noopener noreferrer" class="hover:text-primary transition-colors">
+          <a :href="detailLink" target="_blank" rel="noopener noreferrer" class="hover:text-primary transition-colors">
             {{ info.商品标题 }}
           </a>
         </CardTitle>
@@ -206,20 +254,36 @@ const expanded = ref(false)
       </div>
     </CardContent>
 
-    <CardFooter class="px-4 py-3 bg-slate-50/30 border-t border-slate-100/60 flex items-center justify-between text-[10px]">
-      <div class="flex items-center gap-3 text-slate-400">
-        <div class="flex items-center gap-1">
-          <User class="w-3 h-3" />
+    <CardFooter class="px-4 py-3 bg-slate-50/30 border-t border-slate-100/60 flex items-end justify-between gap-2 text-[10px]">
+      <div class="flex flex-col gap-1 min-w-0 text-slate-400">
+        <div class="flex items-center gap-1 min-w-0">
+          <User class="w-3 h-3 shrink-0" />
           <span class="truncate max-w-[60px]">{{ seller.卖家昵称 || info.卖家昵称 || t('results.card.anonymous') }}</span>
         </div>
         <div class="flex items-center gap-1">
-          <Clock class="w-3 h-3" />
-          <span>{{ crawlTime }}</span>
+          <CalendarClock class="w-3 h-3 shrink-0" />
+          <span class="whitespace-nowrap">{{ publishTime }}</span>
+        </div>
+        <div class="flex items-center gap-1">
+          <Clock class="w-3 h-3 shrink-0" />
+          <span class="whitespace-nowrap">{{ crawlTime }}</span>
         </div>
       </div>
-      <a :href="info.商品链接" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-primary font-bold hover:gap-1.5 transition-all">
-        {{ t('results.card.detail') }} <ExternalLink class="w-3 h-3" />
-      </a>
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          @click="copyLink"
+          :aria-label="copied ? t('results.card.linkCopied') : t('results.card.copyLink')"
+          :title="copied ? t('results.card.linkCopied') : t('results.card.copyLink')"
+          class="flex items-center rounded-md px-1.5 py-1 text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors"
+        >
+          <Check v-if="copied" class="w-3 h-3 text-emerald-500" />
+          <Copy v-else class="w-3 h-3" />
+        </button>
+        <a :href="detailLink" target="_blank" rel="noopener noreferrer" class="flex shrink-0 items-center gap-1 text-primary font-bold hover:gap-1.5 transition-all">
+          {{ t('results.card.detail') }} <ExternalLink class="w-3 h-3" />
+        </a>
+      </div>
     </CardFooter>
   </Card>
 </template>
